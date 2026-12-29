@@ -1,0 +1,126 @@
+namespace checks
+
+struct Pair { x: u8, y: u8 }
+
+fn advance(mut p: Pair, n: u8) {
+    p.x = (p.x + n) & 31
+    p.y = p.x ^ 7
+}
+
+fn control(n: u8) needs { gbc.Console } {
+    let a = 1u8
+    let b = 2u8
+    let c = 3u8
+    let i = 0u8
+    loop {
+        if i >= n { break }
+        let tmp = a
+        a = b
+        b = c
+        c = tmp
+        i += 1
+    }
+    gbc.Console.write(64, a)
+    gbc.Console.write(65, b)
+    gbc.Console.write(66, c)
+    let pair = Pair { x: 2, y: 1 }
+    advance(mut pair, n)
+    gbc.Console.write(67, pair.x)
+    gbc.Console.write(68, pair.y)
+    let items: [u8; 5] = [9, 8, 7, 6, 5]
+    items[n.to_u64() % 5] = 77
+    for j in 0..5 { gbc.Console.write(69 + j.to_u8(), items[j]) }
+    let tag = match n { 0 => 10u8, 2 => 20u8, 3 => 30u8, _ => 40u8 }
+    gbc.Console.write(74, tag)
+}
+
+fn word(index: u8, value: u16) needs { gbc.Console } {
+    gbc.Console.write(index, value.to_u8())
+    gbc.Console.write(index + 1, (value >> 8).to_u8())
+}
+
+@overflow(wrap)
+fn math8(x: u8, y: u8) needs { gbc.Console } {
+    gbc.Console.write(16, x + y)
+    gbc.Console.write(17, x - y)
+    gbc.Console.write(18, x * y)
+    gbc.Console.write(19, x / y)
+    gbc.Console.write(20, x % y)
+    gbc.Console.write(21, x & y)
+    gbc.Console.write(22, x | y)
+    gbc.Console.write(23, x ^ y)
+    gbc.Console.write(24, x << y)
+    gbc.Console.write(25, x >> y)
+    gbc.Console.write(26, if x < y { 1 } else { 0 })
+    gbc.Console.write(27, if x >= y { 1 } else { 0 })
+    let a = x.to_i8()
+    let b = y.to_i8()
+    gbc.Console.write(28, if a < b { 1 } else { 0 })
+    gbc.Console.write(29, (a >> b).to_u8())
+    gbc.Console.write(30, (a / b).to_u8())
+    gbc.Console.write(31, (a % b).to_u8())
+}
+
+@overflow(wrap)
+fn math16(x: u16, y: u16) needs { gbc.Console } {
+    word(32, x + y)
+    word(34, x - y)
+    word(36, x * y)
+    word(38, x / y)
+    word(40, x % y)
+    word(42, x << y)
+    word(44, x >> y)
+    word(46, if x <= y { 1 } else { 0 })
+    let a = x.to_i16()
+    let b = y.to_i16()
+    word(48, (a / b).to_u16())
+    word(50, (a % b).to_u16())
+    word(52, (a >> b).to_u16())
+    word(54, if a > b { 1 } else { 0 })
+}
+
+fn checked(mode: u8, x: u8, y: u8) needs { gbc.Console } {
+    let a = x.to_i8()
+    let b = y.to_i8()
+    let items: [u8; 4] = [10, 20, 30, 40]
+    let r = match mode {
+        3 => x + y
+        4 => x - y
+        5 => x * y
+        6 => x / y
+        7 => (a + b).to_u8()
+        8 => (a - b).to_u8()
+        9 => (a * b).to_u8()
+        10 => (a / b).to_u8()
+        11 => items[x.to_u64()]
+        12 => x << y
+        _ => { assert x == y
+               x }
+    }
+    gbc.Console.write(75, r)
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                let mode = gbc.Console.read(254)
+                let x = gbc.Console.read(0)
+                let y = gbc.Console.read(1)
+                if mode == 0 { math8(x, y) }
+                else if mode == 1 {
+                    let high_x = gbc.Console.read(2).to_u16()
+                    let high_y = gbc.Console.read(3).to_u16()
+                    math16(x.to_u16() | (high_x << 8), y.to_u16() | (high_y << 8))
+                }
+                else if mode == 2 { control(x) }
+                else { checked(mode, x, y) }
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}

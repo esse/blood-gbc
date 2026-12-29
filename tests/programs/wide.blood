@@ -1,0 +1,71 @@
+namespace checks.wide
+
+fn read64(index: u8) -> u64 needs { gbc.Console } {
+    let v = 0u64
+    for i in 0..8 {
+        v = (v << 8) | gbc.Console.read(index + 7 - i.to_u8()).to_u64()
+    }
+    v
+}
+
+fn write64(index: u8, value: u64) needs { gbc.Console } {
+    let v = value
+    for i in 0..8 {
+        gbc.Console.write(index + i.to_u8(), v.to_u8())
+        v = v >> 8
+    }
+}
+
+@overflow(wrap)
+fn math64(x: u64, y: u64) needs { gbc.Console } {
+    write64(16, x + y)
+    write64(24, x - y)
+    write64(32, x * y)
+    write64(40, x / y)
+    write64(48, x % y)
+    write64(56, x << y)
+    write64(64, x >> y)
+    write64(72, if x <= y { 1 } else { 0 })
+    let a = x.to_i64()
+    let b = y.to_i64()
+    write64(80, (a / b).to_u64())
+    write64(88, (a % b).to_u64())
+    write64(96, (a >> b).to_u64())
+    write64(104, if a > b { 1 } else { 0 })
+}
+
+@overflow(wrap)
+fn math32(x: u32, y: u32) needs { gbc.Console } {
+    write64(16, (x + y).to_u64())
+    write64(24, (x - y).to_u64())
+    write64(32, (x * y).to_u64())
+    write64(40, (x / y).to_u64())
+    write64(48, (x % y).to_u64())
+    write64(56, (x << y).to_u64())
+    write64(64, (x >> y).to_u64())
+    write64(72, if x <= y { 1 } else { 0 })
+    let a = x.to_i32()
+    let b = y.to_i32()
+    write64(80, (a / b).to_u32().to_u64())
+    write64(88, (a % b).to_u32().to_u64())
+    write64(96, (a >> b).to_u32().to_u64())
+    write64(104, if a > b { 1 } else { 0 })
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                let x = read64(0)
+                let y = read64(8)
+                if gbc.Console.read(254) == 32 { math32(x.to_u32(), y.to_u32()) }
+                else { math64(x, y) }
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}

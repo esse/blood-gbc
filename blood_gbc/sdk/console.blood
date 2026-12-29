@@ -1,0 +1,39 @@
+namespace gbc
+
+pub const RIGHT: u8 = 1
+pub const LEFT: u8 = 2
+pub const UP: u8 = 4
+pub const DOWN: u8 = 8
+pub const A: u8 = 16
+pub const B: u8 = 32
+pub const SELECT: u8 = 64
+pub const START: u8 = 128
+
+/// The cartridge ABI. Coordinates start at the top left. Text uses ASCII tile IDs.
+pub extern service Console {
+    /// Commit shadow OAM and scrolling at the next VBlank. First call enables the LCD.
+    fn present() = "gbc_present"
+    fn screen_off() = "gbc_screen_off"
+    fn buttons() -> u8 = "gbc_buttons"
+    fn scroll(x: u8, y: u8) = "gbc_scroll"
+    fn bg_color(index: u8, color: u16) = "gbc_bg_color"
+    fn obj_color(index: u8, color: u16) = "gbc_obj_color"
+    fn tiles(first: u8, data: [u8]) = "gbc_tiles"
+    fn tiles_alt(first: u8, data: [u8]) = "gbc_tiles_alt"
+    fn cell(x: u8, y: u8, tile: u8, attr: u8) = "gbc_cell"
+    fn text(x: u8, y: u8, attr: u8, data: [u8]) = "gbc_text"
+    /// Interleaved (tile, attribute) pairs in row-major order.
+    fn map(x: u8, y: u8, columns: u8, pairs: [u8]) = "gbc_map"
+    fn sprite(id: u8, x: u8, y: u8, tile: u8, attr: u8) = "gbc_sprite"
+    fn hide(id: u8) = "gbc_hide"
+    /// Hardware sound effects. Length is 1..64 ticks at 256 Hz, volume 0..15.
+    fn pulse(period: u16, length: u8, volume: u8) = "gbc_pulse"
+    fn noise(polynomial: u8, length: u8, volume: u8) = "gbc_noise"
+    fn silence() = "gbc_silence"
+    /// MBC5 only. Offsets 0..32767 span four battery-backed RAM banks.
+    fn save_read(offset: u16) -> u8 = "gbc_save_read"
+    fn save_write(offset: u16, value: u8) = "gbc_save_write"
+    /// Read and write the 256-byte diagnostic page, visible at $C100 in an emulator.
+    fn read(index: u8) -> u8 = "gbc_read"
+    fn write(index: u8, value: u8) = "gbc_write"
+}

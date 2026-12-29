@@ -1,0 +1,11 @@
+namespace hello
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.bg_color(0, 0x2403)
+        gbc.Console.bg_color(3, 0x7fff)
+        gbc.Console.text(3, 7, 0, b"HELLO, BLOOD!")
+        gbc.Console.text(3, 9, 0, b"GAME BOY COLOR")
+        gbc.Console.present()
+    }
+}

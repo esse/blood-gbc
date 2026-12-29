@@ -1,0 +1,13 @@
+namespace game
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.text(3, 6, 0, b"HELLO, BLOOD!")
+        gbc.Console.text(3, 9, 0, b"PRESS A TO END")
+        loop {
+            gbc.Console.present()
+            if gbc.Console.buttons() & gbc.A != 0 { break }
+        }
+        gbc.Console.text(3, 9, 0, b"  WELL DONE!  ")
+    }
+}

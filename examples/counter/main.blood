@@ -1,0 +1,31 @@
+/// Build with --mbc5. Each field is at the same offset in a different SRAM bank.
+namespace counter
+
+@overflow(wrap)
+fn count_boots() -> u8 needs { gbc.Console } {
+    let count = gbc.Console.save_read(0x5fff)
+    if gbc.Console.save_read(0x1fff) != 0xbc ||
+       gbc.Console.save_read(0x3fff) != 1 ||
+       gbc.Console.save_read(0x7fff) != (count ^ 255) {
+        count = 0
+    }
+    count += 1
+    gbc.Console.save_write(0x1fff, 0xbc)
+    gbc.Console.save_write(0x3fff, 1)
+    gbc.Console.save_write(0x5fff, count)
+    gbc.Console.save_write(0x7fff, count ^ 255)
+    count
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        let n = count_boots()
+        gbc.Console.write(0, n)
+        gbc.Console.text(4, 6, 0, b"BATTERY SAVE")
+        gbc.Console.text(5, 9, 0, b"BOOTS")
+        gbc.Console.cell(11, 9, '0' + n / 100, 0)
+        gbc.Console.cell(12, 9, '0' + n / 10 % 10, 0)
+        gbc.Console.cell(13, 9, '0' + n % 10, 0)
+        gbc.Console.present()
+    }
+}

@@ -1,0 +1,88 @@
+# How the backend works
+
+## Blood to cartridge
+
+1. [The driver](../blood_gbc/driver.py) invokes the official [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) compiler. Every export receives a temporary workspace database to isolate it from other builds and editor checks. A standalone file is copied into a temporary package with the console SDK.
+2. Blood emits checked, specialized LLVM IR using `wasm32-unknown-unknown` for its little-endian 32-bit data layout. No WebAssembly code is generated or executed. [The IR loader](../blood_gbc/ir.py) verifies and links the LLVM shards with llvmlite, identifies the application function called by the host wrapper and traverses reachable functions. Scalar replacement, constant propagation, instruction combining, control-flow simplification and switch lowering run before instruction selection.
+3. [The allocator](../blood_gbc/storage.py) places locals, arguments, results and temporaries in fixed WRAM slots. Sibling calls can share memory. A live caller and its callees occupy disjoint ranges. Temporaries used only in one basic block can share slots after their final read. A phi node gets permanent storage. The [emitter](../blood_gbc/codegen.py) snapshots any incoming values that a parallel phi assignment would overwrite, including loop-carried swaps.
+4. [Integer lowering](../blood_gbc/integer.py) emits native byte operations and carry chains for wider values. It includes signed and unsigned comparisons, shifts, rotates, bit counts, saturation and overflow checks. It emits multi-precision multiplication and restoring division helpers only for the widths and signedness used. Checked arithmetic preserves Blood's trap paths. `@overflow(wrap)` follows the frontend's wrapping semantics.
+5. The generated assembly incorporates [startup and hardware services](../blood_gbc/runtime.asm), the font, reachable functions, data and optional [MBC5 support](../blood_gbc/mbc5.asm). RGBASM assembles it, RGBLINK lays out the sections and RGBFIX writes the header. The driver validates the entry jump, boot logo, CGB flag, controller and size fields, header checksum and global checksum before publishing outputs.
+
+### Inspect an export
+
+Run these commands from the repository root after `make setup`. Use a new directory for the raw export because Blood owns its contents.
+
+```sh
+mkdir -p build
+.tools/blood-0.0.26/blood build hello.main --target wasm32-unknown-unknown --emit ir -o "$PWD/build/hello-ir"
+.venv/bin/blood-gbc build --from-ir build/hello-ir --title "HELLO BLOOD" -o build/from-ir.gbc
+make hello
+cmp build/hello.gbc build/from-ir.gbc
+```
+
+`--from-ir` consumes a trusted Blood export with a single executable entry. It reads the `.ll` shards and ignores any bootstrap script. Select the entry at export time. Arbitrary LLVM modules, hand-written pointer arithmetic outside allocated objects and other frontend versions are outside this contract.
+
+## Calling convention and limits
+
+A function has a return slot, its arguments and its local storage. Arguments are copied to the callee before the call and the result is copied back after return. Hardware registers are caller-clobbered. Values are little-endian. The backend preserves LLVM's layout and alignment of aggregate members. Pointers occupy four bytes in that layout with a zero-extended 16-bit SM83 address. Console slice calls pass an address and a 32-bit length. The runtime validates that both fit in 16 bits before copying.
+
+A console call packs arguments into `wArgs` in declaration order. The service routines that return a byte use A. [The ABI table](../blood_gbc/codegen.py) checks the imported symbol's type against the SDK before binding. To add a service, update the SDK, the table, the resident routine and the cartridge tests together.
+
+* Boolean and signed or unsigned 8-, 16-, 32- and 64-bit values are supported. Prefer bytes for frame-critical math. Wide division and multiplication take many CPU cycles on an 8-bit CPU.
+* Fixed arrays, structs, tuples, option values, slices and generic specializations work when their reachable operations lower to the supported IR. Automatic promotion of [read-only byte arrays](../blood_gbc/constants.py) requires a complete entry-block initializer and non-escaping uses by read-only console calls. Other arrays may consume WRAM.
+* The reachable call graph must be acyclic. The maximum static call depth is 96 functions for ROM-only and 32 for MBC5. A 256-byte stack budget leaves room for runtime helpers. Dynamic stack allocations, runtime floating-point math, indirect calls and services requiring Blood's host runtime are unsupported.
+* The SDK uses a single display loop with interrupts disabled. It has no preemptive tasks, garbage collector or OS. This backend is pinned to the current Blood export conventions.
+
+| Address range | Use |
+| --- | --- |
+| `$0000–$3FFF` | Fixed ROM area, reset entry at `$0100`, startup at `$0150` |
+| `$4000–$7FFF` | Upper half of a 32 KiB ROM or the selected MBC5 bank |
+| `$8000–$9FFF` | Tile data and background map, with attributes in VRAM bank 1 |
+| `$A000–$BFFF` | 8 KiB window onto the four optional save banks |
+| `$C000–$C09F` | Shadow object attribute memory for 40 sprites |
+| `$C0A0–$C0FF` | Status, trap, presentation counter, scrolling, call buffer and bank state |
+| `$C100–$C1FF` | Diagnostic page, read and written via the SDK |
+| `$C200–$C2FF` | Reserved for arithmetic scratch |
+| `$C300–$DEFF` | 7,168 bytes for compiled functions, including all live callers |
+| `$DF00–$DFFF` | CPU stack, initially `SP = $E000` |
+| `$FF80` onward | DMA routine copied into high RAM at boot |
+
+## ROM banking
+
+ROM-only programs use one flat 32 KiB image. With `--mbc5`, RGBLINK packs an independent ROMX section for each function and its non-escaping data. **A function and its private data must fit together in 16 KiB.** Shared literals, the runtime and arithmetic helpers must fit in fixed bank 0. Split large functions or large art loads across functions if the linker runs out of space.
+
+`BankCall` in the fixed bank saves the current mapping on the hardware stack, selects both parts of the nine-bit bank number, invokes the target and restores the old mapping before the caller resumes. The cartridge uses [MBC5 + RAM + battery](https://gbdev.io/pandocs/MBC5.html) and four 8 KiB RAM banks. Each save access enables RAM, selects a bank and disables RAM afterwards. RGBFIX pads the ROM to a supported power-of-two size. The bank-switching tests use a 128 KiB ROM with four functions in distinct ROMX banks. A second test pins the innermost callee to bank 511 of an 8 MiB image to exercise the high bank bit on both call and return.
+
+## Debugging
+
+Use the generated `.sym` in a compatible emulator debugger. `.map` shows section addresses, bytes used and unused space in each bank. `.asm` contains named function labels and the exact code sent to RGBDS. For a failed build, inspect the first Blood diagnostic or the offending function, basic block and instruction reported by the backend.
+
+| Address | Meaning |
+| --- | --- |
+| `$C0A0` | 0 during initialization, 1 while running, 2 after return, `$FF` on a trap |
+| `$C0A1` | Trap code |
+| `$C0A2–$C0A3` | Little-endian count of presentations, modulo 65,536. Includes the final presentation on return. |
+| `$C100–$C1FF` | User diagnostic bytes |
+
+A trap restores the font and displays `TRAP nn` in hexadecimal on a red screen. The CPU then stops.
+
+| Code | Cause |
+| --- | --- |
+| `01` | Integer overflow |
+| `02` | Division by zero |
+| `03` | Bounds check |
+| `04` | Failed assertion |
+| `05` | Shift count out of bounds |
+| `06` | Invalid console argument |
+| `FE` | Other frontend trap |
+| `FF` | Reached an LLVM unreachable instruction |
+
+## Verification
+
+Run `make test-all` to require PyBoy, mGBA and Gambatte. For the extended arithmetic run use
+
+```sh
+BLOOD_GBC_EXHAUSTIVE=1 BLOOD_GBC_SAMPLES=8192 make test-all
+```
+
+The exhaustive byte test runs all 65,279 pairs where the shared program can compute both signed and unsigned division. It omits the 256 zero divisors and the signed minimum divided by −1. Separate trap tests cover these cases. Larger widths use deterministic edge cases plus the requested number of seeded random samples. The test supplies operands through the diagnostic page. Only the cartridge computes the returned results.

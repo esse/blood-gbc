@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blood-gbc"
+version = "0.1.0"
+description = "Native Game Boy Color backend for Blood"
+requires-python = ">=3.11"
+dependencies = ["llvmlite==0.50.0", "Pillow>=11"]
+
+[project.optional-dependencies]
+test = ["pytest>=8,<10", "pyboy==2.9.1", "numpy>=1.26", "ruff>=0.15"]
+
+[project.scripts]
+blood-gbc = "blood_gbc.cli:main"
+
+[tool.setuptools]
+packages = ["blood_gbc"]
+
+[tool.setuptools.package-data]
+blood_gbc = ["*.asm", "sdk/*.blood", "template/*.blood"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["libretro: requires an independent libretro core"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["I", "B", "UP"]

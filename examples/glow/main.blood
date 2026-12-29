@@ -1,0 +1,178 @@
+/// Wisp Lake. Each direction sends the moth gliding until it reaches a lily
+/// or the shore. Light all three lanterns, then fly through the shrine.
+namespace glow
+
+@overflow(wrap)
+fn stamp(x: u8, y: u8, first: u8, palette: u8) needs { gbc.Console } {
+    let col = 1 + x * 2
+    let row = 2 + y * 2
+    let attr = palette | 8
+    gbc.Console.cell(col, row, first, attr)
+    gbc.Console.cell(col + 1, row, first + 1, attr)
+    gbc.Console.cell(col, row + 1, first + 2, attr)
+    gbc.Console.cell(col + 1, row + 1, first + 3, attr)
+}
+
+fn marker(x: u8, lit: bool) needs { gbc.Console } {
+    gbc.Console.cell(x, 0, glow.art.MARK, if lit { 14 } else { 12 })
+}
+
+fn lights(mask: u8) needs { gbc.Console } {
+    marker(14, mask & 1 != 0)
+    marker(16, mask & 2 != 0)
+    marker(18, mask & 4 != 0)
+    if mask == 7 {
+        stamp(4, 0, glow.art.OPEN, 6)
+        gbc.Console.text(0, 17, 0, b"  ENTER THE SHRINE  ")
+    }
+}
+
+@overflow(wrap)
+fn draw(board: [u8], level: u8) needs { gbc.Console } {
+    gbc.Console.screen_off()
+    gbc.Console.text(1, 0, 0, b"WISP LAKE")
+    gbc.Console.cell(11, 0, '0', 0)
+    gbc.Console.cell(12, 0, '1' + level, 0)
+    gbc.Console.text(0, 17, 0, b"D-PAD GLIDE  B RESET")
+    lights(0)
+    for i in 0..20 {
+        let x = i.to_u8()
+        gbc.Console.cell(x, 1, glow.art.EDGE, 15 | ((x & 1) << 5))
+        gbc.Console.cell(x, 16, glow.art.REEDS, 15 | ((x & 1) << 5))
+    }
+    for j in 0..14 {
+        let y = j.to_u8() + 2
+        if y == 5 || y == 13 {
+            gbc.Console.cell(0, y, glow.art.BLOOM, 11)
+            gbc.Console.cell(19, y, glow.art.BLOOM, 11)
+        } else {
+            gbc.Console.cell(0, y, glow.art.EDGE, 15)
+            gbc.Console.cell(19, y, glow.art.EDGE, 47)
+        }
+    }
+    for j in 0..7 {
+        let y = j.to_u8()
+        for i in 0..9 {
+            let x = i.to_u8()
+            let kind = board[(y * 9 + x).to_u64()]
+            if kind == '#' {
+                if (x + y) & 3 == 0 { stamp(x, y, glow.art.FLOWER, 3) }
+                else { stamp(x, y, glow.art.LILY, 2) }
+            } else if kind == 'G' {
+                stamp(x, y, glow.art.GATE, 5)
+            } else if kind != '.' {
+                stamp(x, y, glow.art.LANTERN, 4)
+            } else {
+                let pattern = (x * 3 + y * 7 + x * y) & 7
+                if pattern == 0 { stamp(x, y, glow.art.RIPPLE, 1) }
+                else if pattern < 4 { stamp(x, y, glow.art.WATER, 1) }
+                else { stamp(x, y, glow.art.STILL, 1) }
+            }
+        }
+    }
+}
+
+@overflow(wrap)
+fn moth(x: u8, y: u8, tick: u8) needs { gbc.Console } {
+    let first = if tick & 8 == 0 { glow.art.MOTH } else { glow.art.FLAP }
+    let top = y - ((tick >> 4) & 1)
+    gbc.Console.sprite(0, x, top, first, 0)
+    gbc.Console.sprite(1, x + 8, top, first + 1, 0)
+    gbc.Console.sprite(2, x, top + 8, first + 2, 0)
+    gbc.Console.sprite(3, x + 8, top + 8, first + 3, 0)
+    let spark = if tick & 16 == 0 { glow.art.DOT } else { glow.art.SPARK }
+    gbc.Console.sprite(4, x - 5, y + 7, spark, 1)
+    gbc.Console.sprite(5, x + 13, y - 3, spark, 1)
+}
+
+/// Slide one whole cell in four frames. Overflows here are deliberate:
+/// a step left by four pixels is represented by 252, modulo 256.
+@overflow(wrap)
+fn glide(x: u8, y: u8, dx: u8, dy: u8) needs { gbc.Console } {
+    let step = 1u8
+    loop {
+        moth(8 + x * 16 + dx * 4 * step, 16 + y * 16 + dy * 4 * step, step * 3)
+        gbc.Console.present()
+        if step == 4 { break }
+        step += 1
+    }
+}
+
+@overflow(wrap)
+fn play(board: [u8], level: u8) -> bool needs { gbc.Console } {
+    draw(board, level)
+    let x = 4u8
+    let y = 6u8
+    let mask = 0u8
+    let won = false
+    let previous = gbc.Console.buttons()
+    let tick = 0u8
+    loop {
+        moth(8 + x * 16, 16 + y * 16, tick)
+        gbc.Console.write(0, x)
+        gbc.Console.write(1, y)
+        gbc.Console.write(2, mask)
+        gbc.Console.write(3, level)
+        gbc.Console.write(4, if won { 1 } else { 0 })
+        gbc.Console.present()
+        tick += 1
+        let now = gbc.Console.buttons()
+        let pressed = now & (now ^ previous)
+        previous = now
+        if pressed & gbc.B != 0 { return false }
+        if won {
+            if pressed & (gbc.A | gbc.START) != 0 { return true }
+            continue
+        }
+        let dx = 0u8
+        let dy = 0u8
+        if pressed & gbc.RIGHT != 0 { dx = 1 }
+        else if pressed & gbc.LEFT != 0 { dx = 255 }
+        else if pressed & gbc.UP != 0 { dy = 255 }
+        else if pressed & gbc.DOWN != 0 { dy = 1 }
+        else { continue }
+        loop {
+            let nx = x + dx
+            let ny = y + dy
+            if nx >= 9 || ny >= 7 { break }
+            let kind = board[(ny * 9 + nx).to_u64()]
+            if kind == '#' { break }
+            glide(x, y, dx, dy)
+            x = nx
+            y = ny
+            if kind == 'G' && mask == 7 {
+                won = true
+                gbc.Console.pulse(1910, 60, 9)
+                if level == 2 { gbc.Console.text(0, 17, 0, b" ALL LIT!  A REPLAY ") }
+                else { gbc.Console.text(0, 17, 0, b" CLEAR!  A NEXT LAKE") }
+                break
+            }
+            if kind == '1' || kind == '2' || kind == '4' {
+                let bit = kind - '0'
+                if mask & bit == 0 { gbc.Console.pulse(1850, 26, 7) }
+                mask = mask | bit
+                stamp(x, y, glow.art.LIT, 6)
+                lights(mask)
+            }
+        }
+    }
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        glow.art.load()
+        let level = 0u8
+        loop {
+            let next = match level {
+                0 => play(b"1...G...2..#...#............#..#..#............#...#..4........", level)
+                1 => play(b"...#G...2.#...#.#....1.....#.#...#......#.....#.....#.4..#..#..", level)
+                _ => play(b".1..G..#..#.##.......#...2...#...#.....#....#.4...#.....#...#..", level)
+            }
+            if next && level == 2 && gbc.Console.buttons() & gbc.START != 0 {
+                gbc.Console.text(0, 17, 0, b" THANKS FOR PLAYING ")
+                break
+            }
+            if next { level = if level == 2 { 0 } else { level + 1 } }
+        }
+    }
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "game"
+    entry: "game.main"
+    toolchain: "0.0.26"
+    ffi: Ffi { symbols: ["gbc_*"] }
+}

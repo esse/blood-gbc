@@ -1,0 +1,49 @@
+namespace checks.data
+
+@derive(Copy)
+struct Player { hp: u8, pos: u16, score: u32 }
+fn spawn(hp: u8) -> Player {
+    Player { hp, pos: 511, score: 0x12345678 }
+}
+fn hit(mut player: Player) {
+    player.hp -= 1
+    player.pos += 34
+    player.score += 8
+}
+fn choose<T: Copy>(a: T, b: T, first: bool) -> T {
+    if first { a } else { b }
+}
+fn swap(x: u8, y: u8) -> (u8, u8) { (y, x) }
+
+fn read_score(player: Player) -> u32 { player.score }
+
+fn opt(x: u8) -> Option<u8> {
+    if x == 0 { .None } else { .Some(x - 1) }
+}
+@overflow(wrap)
+fn checksum(bytes: [u8]) -> u8 {
+    let v = 0u8
+    for b in bytes { v = (v * 3) ^ b }
+    v
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.write(0, 7)
+        let x = gbc.Console.read(0)
+        let p = spawn(x)
+        hit(mut p)
+        let (a,b) = swap(p.hp, x)
+        gbc.Console.write(1, a)
+        gbc.Console.write(2, b)
+        gbc.Console.write(3, (p.pos >> 8).to_u8())
+        gbc.Console.write(4, p.pos.to_u8())
+        gbc.Console.write(5, read_score(p).to_u8())
+        gbc.Console.write(6, choose(x, p.hp, x > p.hp))
+        gbc.Console.write(7, opt(x) ?? 42)
+        gbc.Console.write(8, checksum(b"DATA"))
+        gbc.Console.write(9, checksum(b""))
+        gbc.Console.write(10, checksum(b"STRING"[2..4]))
+        gbc.Console.text(0, 1, 0, b"")
+    }
+}

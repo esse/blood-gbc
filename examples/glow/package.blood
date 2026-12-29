@@ -1,0 +1,5 @@
+Package {
+    name: "glow"
+    entry: "glow.main"
+    deps: [Dep { name: "gbc", allow_ffi: true }]
+}

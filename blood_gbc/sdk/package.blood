@@ -1,0 +1,4 @@
+Package {
+    name: "gbc"
+    ffi: Ffi { symbols: ["gbc_*"] }
+}

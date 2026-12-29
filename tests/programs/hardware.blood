@@ -1,0 +1,23 @@
+namespace checks.hardware
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.map(3, 5, 2, b"X\x00Y\x01Z\x02!\x03")
+        loop {
+            gbc.Console.present()
+            let keys = gbc.Console.buttons()
+            if keys & gbc.A != 0 { gbc.Console.pulse(1800, 48, 9) }
+            if keys & gbc.B != 0 { gbc.Console.noise(0x35, 40, 8) }
+            if keys & gbc.DOWN != 0 { gbc.Console.silence() }
+            if keys & gbc.LEFT != 0 { gbc.Console.sprite(40, 0, 0, 0, 0) }
+            if keys & gbc.RIGHT != 0 { gbc.Console.map(31, 31, 2, b"X\x00Y\x00") }
+            if keys & gbc.UP != 0 {
+                // A custom tileset can replace both the background and font.
+                gbc.Console.tiles(0, b"abcdefghijklmnop")
+                gbc.Console.tiles('T', b"abcdefghijklmnop")
+                gbc.Console.tiles_alt(255, b"bad")
+            }
+            if keys & gbc.START != 0 { break }
+        }
+    }
+}

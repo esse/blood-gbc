@@ -1,0 +1,46 @@
+namespace checks.bits
+
+fn rotate8(x: u8, y: u8) needs { gbc.Console } {
+    gbc.Console.write(16, x.rotate_left(y))
+    gbc.Console.write(17, x.rotate_right(y))
+    gbc.Console.write(18, x.leading_zeros())
+    gbc.Console.write(19, x.trailing_zeros())
+    gbc.Console.write(20, x.popcount())
+    gbc.Console.write(21, x.reverse_bits())
+    gbc.Console.write(22, x.saturating_add(y))
+    gbc.Console.write(23, x.to_i8().saturating_add(y.to_i8()).to_u8())
+    gbc.Console.write(24, x.saturating_mul(y))
+    gbc.Console.write(25, x.to_i8().saturating_mul(y.to_i8()).to_u8())
+    gbc.Console.write(26, if x < y { 0 } else { x - y })
+}
+
+fn rotate64(x: u64, y: u64) needs { gbc.Console } {
+    checks.wide.write64(16, x.rotate_left(y))
+    checks.wide.write64(24, x.rotate_right(y))
+    checks.wide.write64(32, x.leading_zeros())
+    checks.wide.write64(40, x.trailing_zeros())
+    checks.wide.write64(48, x.popcount())
+    checks.wide.write64(56, x.reverse_bits())
+    checks.wide.write64(64, x.saturating_add(y))
+    checks.wide.write64(72, x.to_i64().saturating_add(y.to_i64()).to_u64())
+    checks.wide.write64(80, if x < y { 0 } else { x - y })
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                if gbc.Console.read(254) == 8 {
+                    rotate8(gbc.Console.read(0), gbc.Console.read(1))
+                } else {
+                    rotate64(checks.wide.read64(0), checks.wide.read64(8))
+                }
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}
