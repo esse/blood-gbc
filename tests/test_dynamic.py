@@ -1,6 +1,7 @@
 """Call cycles, addressable recursive locals and dynamic WRAM bounds."""
 
 import io
+import os
 import random
 
 import pytest
@@ -145,44 +146,73 @@ def allocator(tmp_path_factory):
     return build(ROOT / "tests/fixtures/allocator", path, "ALLOCATOR", from_ir=True)
 
 
+def allocator_trace(request, read, write):
+    """Compare every first-fit decision to a host model, including cross-bank payloads."""
+    rng = random.Random(230029)
+
+    def top():
+        return int.from_bytes(read(0xC0C0, 2), "little")
+
+    base = top()
+    live = {}
+    crossed = False
+    steps = 4096 if os.getenv("BLOOD_GBC_SOAK") == "1" else 384
+    for step in range(steps):
+        count, size = rng.randint(1, 63), rng.randint(1, 11)
+        length = count * size
+        span = (16 + length + 8 + 15) & ~15
+        expected = base + 16
+        for address in sorted(live):
+            if expected + span <= address:
+                break
+            expected = address + live[address][0]
+        if live and (expected + span - 16 > 0xDF00 or rng.random() < 0.405):
+            address = rng.choice(list(live))
+            request(2, address.to_bytes(2, "little"))
+            del live[address]
+        else:
+            data = (
+                request(1, bytes([count, size]))
+                if step % 2 == 0
+                else request(0, length.to_bytes(2, "little"))
+            )
+            address = int.from_bytes(data[2:4], "little")
+            assert address == expected and address % 16 == 0
+            assert read(address, length + 8) == bytes(length + 8)
+            tag = rng.randbytes(length)
+            write(address, tag)
+            live[address] = (span, tag)
+            crossed |= address < 0xD000 < address + length
+        assert read(TRAP, 1) == bytes(1)
+        assert top() == max((p - 16 + span for p, (span, _) in live.items()), default=base)
+        for ptr, (_, tag) in live.items():
+            assert read(ptr, len(tag) + 8) == tag + bytes(8)
+    for ptr in live:
+        request(2, ptr.to_bytes(2, "little"))
+    assert top() == base
+    assert crossed
+
+
 def test_allocator_fragmentation_and_guards(allocator):
-    rng = random.Random(9134)
     with pyboy(allocator) as emu:
 
-        def top():
-            return int.from_bytes(emu.memory[0xC0C0:0xC0C2], "little")
+        def write(address, data):
+            emu.memory[address : address + len(data)] = list(data)
 
-        base = top()
-        live = {}
-        for step in range(384):
-            if live and (len(live) >= 30 or rng.random() < 0.46):
-                address = rng.choice(list(live))
-                submit(emu, 2, address.to_bytes(2, "little"))
-                del live[address]
-            else:
-                count = rng.randrange(1, 21)
-                size = rng.randrange(1, 8)
-                length = count * size
-                span = (16 + length + 8 + 15) & ~15
-                expected = base + 16
-                for address in sorted(live):
-                    if expected + span <= address:
-                        break
-                    expected = address + live[address][0]
-                data = submit(emu, 1, [count, size]) if step % 2 else submit(emu, 0, [length, 0])
-                address = int.from_bytes(data[2:4], "little")
-                assert address == expected and address % 16 == 0
-                assert not any(emu.memory[address : address + length + 8])
-                tag = [step % 255 + 1] * length
-                emu.memory[address : address + length] = tag
-                live[address] = (span, tag)
-            assert emu.memory[TRAP] == 0
-            assert top() == max((p - 16 + span for p, (span, _) in live.items()), default=base)
-            for ptr, (_, tag) in live.items():
-                assert emu.memory[ptr : ptr + len(tag) + 8] == tag + [0] * 8
-        for ptr in live:
-            submit(emu, 2, ptr.to_bytes(2, "little"))
-        assert top() == base
+        allocator_trace(
+            lambda mode, data: submit(emu, mode, data),
+            lambda address, size: bytes(emu.memory[address : address + size]),
+            write,
+        )
+
+
+@pytest.mark.libretro
+def test_allocator_libretro(allocator, core_path):
+    from libretro import Libretro
+
+    with Libretro(core_path, allocator) as other:
+        other.advance(160)
+        allocator_trace(other.submit, other.read_wram, other.write_wram)
 
 
 def test_allocator_invalid_requests(allocator):

@@ -96,3 +96,11 @@ The exhaustive byte test runs all 65,279 pairs where the shared program can comp
 [Floating-point tests](../tests/test_floats.py) compare result bits against NumPy and `libm`, accepting any NaN encoding for an expected NaN. [Dynamic memory tests](../tests/test_dynamic.py) verify that drops and recursive returns restore both WRAM bounds. The [raw allocator fixture](../tests/fixtures/allocator/allocator.ll) exercises the runtime ABI directly, including invalid frees.
 
 To sweep all 65,536 half-precision encodings through arithmetic, comparisons and conversions, run `BLOOD_GBC_ALL_HALVES=1 .venv/bin/python -m pytest -q tests/test_floats.py -k half_precision`. The two operands use complementary bit patterns. This covers every encoding in each position, with one pairing per encoding.
+
+For a longer memory and display test, run
+
+```sh
+BLOOD_GBC_SOAK=1 .venv/bin/python -m pytest -q tests/test_dynamic.py tests/test_orbits.py -k 'allocator or orbits_runs'
+```
+
+The allocator trace runs 4,096 allocation and free decisions per emulator. It compares addresses to a first-fit model, writes a distinct byte pattern into each allocation and checks all live payloads and their guards after each decision. Some payloads cross the two WRAM regions at `$D000`. The Orbit Desk test advances PyBoy through a full 65,536-frame counter cycle and compares the frame count, image, orbit position and memory bounds at 16 checkpoints. It then tests the controls and confirms that exiting releases the vector.

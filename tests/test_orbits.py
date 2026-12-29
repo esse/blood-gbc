@@ -1,6 +1,7 @@
 """One interactive program combining Vec, recursive calls and f32 arithmetic."""
 
 import math
+import os
 import re
 
 import pytest
@@ -51,6 +52,20 @@ def test_orbits_runs_at_display_rate_and_returns_heap(rom):
         frames = int.from_bytes(bytes(emu.memory[FRAMES : FRAMES + 2]), "little")
         emu.tick(360, False, False)
         assert int.from_bytes(bytes(emu.memory[FRAMES : FRAMES + 2]), "little") == frames + 360
+        if os.getenv("BLOOD_GBC_SOAK") == "1":
+            # Run for one entire 16-bit counter period. Each checkpoint is
+            # also an integer number of orbits, so every pixel must repeat.
+            emu.tick(1, True, False)
+            image = emu.screen.ndarray.copy()
+            tick = read(0, 1)
+            bounds = emu.memory[0xC0C0:0xC0C4]
+            for step in range(1, 17):
+                emu.tick(4096, True, False)
+                expected = (frames + 361 + step * 4096) % 65536
+                assert int.from_bytes(bytes(emu.memory[FRAMES : FRAMES + 2]), "little") == expected
+                assert read(0, 1) == tick
+                assert emu.memory[0xC0C0:0xC0C4] == bounds
+                assert (emu.screen.ndarray == image).all()
         exercise(read, advance)
         assert emu.memory[STATUS : TRAP + 1] == [2, 0]
         assert int.from_bytes(bytes(emu.memory[0xC0C0:0xC0C2]), "little") == base

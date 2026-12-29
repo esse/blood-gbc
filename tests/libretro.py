@@ -100,10 +100,32 @@ class Libretro:
             mapping = MemoryMap.from_address(ptr)
             for i in range(mapping.count):
                 d = mapping.descriptors[i]
-                if d.ptr and d.start in (0xC000, 0xFE00):
+                if d.ptr and d.start in (0xC000, 0xD000, 0xFE00):
                     self.regions[d.start] = (c.c_uint8 * d.length).from_address(d.ptr + d.offset)
             return True
         return False
+
+    def _wram_parts(self, address: int, size: int):
+        # Both cores expose fixed WRAM and the active bank separately. An
+        # allocation may cross $D000 even though a host memory view cannot.
+        if not 0xC000 <= address <= address + size <= 0xE000:
+            raise ValueError("outside cartridge work RAM")
+        while size:
+            offset = address & 0xFFF
+            length = min(size, 4096 - offset)
+            yield self.regions[address - offset], offset, length
+            address += length
+            size -= length
+
+    def read_wram(self, address: int, size: int) -> bytes:
+        return b"".join(
+            bytes(bank[start : start + n]) for bank, start, n in self._wram_parts(address, size)
+        )
+
+    def write_wram(self, address: int, data: bytes):
+        for bank, start, n in self._wram_parts(address, len(data)):
+            bank[start : start + n] = data[:n]
+            data = data[n:]
 
     @property
     def save_ram(self):
