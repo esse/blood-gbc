@@ -21,6 +21,8 @@ COLLECTIONS = {
     "actorPrefab": "actorPrefabs",
     "triggerPrefab": "triggerPrefabs",
     "script": "customEvents",
+    "variable": "variables",
+    "constant": "constants",
 }
 
 
@@ -36,6 +38,15 @@ def objects(value, where: str) -> list[dict]:
     if not isinstance(value, list) or not all(isinstance(obj, dict) for obj in value):
         raise CompileError(f"{where} must be an array of objects")
     return value
+
+
+def variable_id(key):
+    """Treat numeric IDs, editor IDs and zero-padded dialogue fields alike."""
+    if type(key) is int:
+        key = str(key)
+    if isinstance(key, str) and re.fullmatch("[0-9]+", key):
+        return key.lstrip("0") or "0"
+    return key
 
 
 def direction(value) -> int:
@@ -113,6 +124,7 @@ class Project:
     assets: dict[str, dict[str, dict]]
     warnings: list[str] = field(default_factory=list)
     variables: dict[str, int] = field(default_factory=dict)
+    arrays: dict[str, dict] = field(default_factory=dict)
     images: dict = field(default_factory=dict)
 
     def warn(self, message):
@@ -200,6 +212,10 @@ def load(path: Path) -> Project:
                 kind = obj.get("_resourceType")
                 if kind == "settings":
                     settings.update(obj)
+                elif kind == "variables":
+                    for part in ("variable", "constant"):
+                        field_name = COLLECTIONS[part]
+                        resources[part].extend(objects(obj.get(field_name, []), field_name))
                 elif kind in ("actor", "trigger"):
                     parent = next(
                         (p.parent for p in resource.parents if p.name == kind + "s"), None
@@ -221,6 +237,8 @@ def load(path: Path) -> Project:
         by_id = {}
         for item in items:
             key = item.get("id")
+            if kind == "variable":
+                key = variable_id(key)
             if not isinstance(key, str) or not key or key in by_id:
                 raise CompileError(f"missing or duplicate {kind} id {key!r}")
             by_id[key] = item

@@ -67,6 +67,8 @@ def main_module(project):
         speed = min((1, 2, 4, 8), key=lambda s: abs(s - float(speed)))
     count = max(1, max(len(scene["actors"]) for scene in project.scenes))
     variables = max(1, len(project.variables))
+    if len(project.variables) + sum(a["length"] for a in project.arrays.values()) > 512:
+        raise CompileError("event variables and array elements exceed the 512-word WRAM budget")
     fields = [
         ("scene", "u8", start),
         ("x", "u8", x),
@@ -85,6 +87,9 @@ def main_module(project):
         ("visible", f"[bool; {count}]", f"[false; {count}]"),
         ("vars", f"[i16; {variables}]", f"[0; {variables}]"),
     ]
+    for array in project.arrays.values():
+        length = array["length"]
+        fields.append((array["field"], f"[i16; {length}]", f"[0; {length}]"))
     declaration = "\n".join(
         [
             f"const STEP: u8 = {int(speed)}",

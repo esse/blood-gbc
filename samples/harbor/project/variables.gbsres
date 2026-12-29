@@ -4,6 +4,7 @@
     {
       "id": "0",
       "name": "Has Ticket",
+      "type": "number",
       "symbol": "var_ticket"
     }
   ],

@@ -7,6 +7,11 @@ pub fn pause(frames: u16) needs { gbc.Console } {
     for i in 0..frames.to_u64() { gbc.Console.present() }
 }
 
+pub fn contains(values: [i16], needle: i16) -> bool {
+    for value in values { if value == needle { return true } }
+    false
+}
+
 // Fill a six-column decimal field, closing up unused space before the border.
 @overflow(wrap)
 pub fn field(mut page: [u8], start: u8, value: i16) {

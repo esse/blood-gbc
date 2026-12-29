@@ -35,7 +35,7 @@ blood-gbc import-gbs path/to/game.gbsproj converted-game
 blood-gbc build converted-game --mbc5
 ```
 
-Choose a fresh output directory. Review warnings and `import.json` before using the conversion. The report lists each scene's ID, generated file, dimensions, tile counts, actor and trigger counts, event variable indexes and warnings. If you rerun the import, use another directory and merge any changes you want to keep. There is no write-back to GB Studio.
+Choose a fresh output directory. Review warnings and `import.json` before using the conversion. The report lists each scene's ID, generated file, dimensions, tile counts, actor and trigger counts, and warnings. The `variables`, `arrays` and `constants` entries map project IDs to scalar slots, array fields and lengths, and constant values. If you rerun the import, use another directory and merge any changes you want to keep. There is no write-back to GB Studio.
 
 * `package.blood` declares the new game's entry point. `console.blood` contains the cartridge SDK.
 * `main.blood` defines the world state, controls, movement, camera, window UI and scene dispatch.
@@ -52,7 +52,8 @@ Choose a fresh output directory. Review warnings and `import.json` before using 
 | Events | Scene and actor start scripts, actor interactions, trigger enter/leave, groups, comments, stop, scene switches, constant waits, and non-recursive custom events without parameters. |
 | Dialogue | Text pages wrap to 18 columns and three rows. Use **A**, **B** or any key as configured. Numeric placeholders such as `$00$` and `$L0$` display signed decimal values. **Up/Down** move a menu cursor, **A** chooses and **B** cancels when enabled. |
 | Choices | `EVENT_CHOICE` returns 1 for the first option and 0 for the second. `EVENT_MENU` accepts 2–8 plain text options. It returns a one-based index, or 0 on cancellation. |
-| State | Up to 512 signed 16-bit variables, including owner-local variables. Set, increment, decrement, flag operations, basic arithmetic, comparisons, conditions, switches, input waits and input tests are supported. Variables survive scene transitions in WRAM. |
+| State | Scalars and array elements share a budget of 512 signed 16-bit words, including owner-local variables. Values survive scene transitions in WRAM. Scripts can use named integer constants, set, increment, decrement, flag operations, basic arithmetic, comparisons, conditions, switches, input waits and input tests. |
+| Arrays | Set a whole array, read or write an indexed element, get its length, iterate over its values or test membership. A whole-array assignment zeroes omitted elements. Indexes start at zero. An invalid constant index fails the import. An invalid computed index stops the cartridge with bounds trap `03`. |
 
 The supported command paths are defined in [events.py](../blood_gbc/gbs/events.py). The generated game uses a single, synchronous main loop. Actor updates, hit scripts, parallel scripts, plugin commands, raw GBVM, arbitrary expressions, music and sound assets require manual porting. Other scene types use the top-down controller and produce a warning. Pixel positions may snap to the grid. Fonts, transitions, dialogue layout, animation timing and input timing can differ from GB Studio. The built-in ASCII font displays lowercase with uppercase glyphs. Non-ASCII dialogue characters become `?`.
 

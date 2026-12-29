@@ -60,6 +60,10 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
             "version": project.version,
             "scenes": rooms,
             "variables": project.variables,
+            "arrays": project.arrays,
+            "constants": {
+                key: item.get("value") for key, item in project.assets["constant"].items()
+            },
             "warnings": project.warnings,
         }
         (stage / "import.json").write_text(json.dumps(report, indent=2) + "\n")

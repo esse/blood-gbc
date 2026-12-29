@@ -463,3 +463,114 @@ def test_dialogue_contrast_in_a_full_palette_scene(tmp_path):
     with pyboy(build(out, tmp_path / "palette.gbc", "PALETTE"), frames=230) as emu:
         glyph = emu.screen.ndarray[112:120, 8:16, :3]
         assert np.unique(glyph.reshape(-1, 3), axis=0).tolist() == [[0, 0, 0], [248, 248, 248]]
+
+
+def test_script_arrays_constants_and_checked_indexes(tmp_path):
+    def number(n):
+        return {"type": "number", "value": n}
+
+    def variable(key, index=None):
+        ref = {"type": "variable", "value": key}
+        if index is not None:
+            ref["index"] = index
+        return ref
+
+    def assign(key, value):
+        return {"command": "EVENT_SET_VALUE", "args": {"variable": key, "value": value}}
+
+    price = {"type": "constant", "value": "price"}
+    items = variable("08")
+    last = variable("8", variable("1"))
+    add_to_total = {
+        "command": "EVENT_VARIABLE_MATH",
+        "args": {"vectorX": "0", "vectorY": "L0", "operation": "add", "other": "var"},
+    }
+    script = [
+        assign("0", number(0)),
+        assign("1", number(3)),
+        {
+            "command": "EVENT_ARRAY_SET",
+            "args": {"array": items, "values": [number(3), price, number(5)]},
+        },
+        assign(last, number(8)),
+        {
+            "command": "EVENT_ARRAY_FOR_EACH",
+            "args": {"array": "8", "variable": "L0"},
+            "children": {"true": [add_to_total]},
+        },
+        {
+            "command": "EVENT_IF_VALUE_IN_ARRAY",
+            "args": {"array": "8", "value": price},
+            "children": {"true": [{"command": "EVENT_INC_VALUE", "args": {"variable": "0"}}]},
+        },
+        assign(
+            "0", {"type": "add", "valueA": variable("0"), "valueB": {"type": "len", "value": items}}
+        ),
+        assign("0", {"type": "add", "valueA": variable("0"), "valueB": last}),
+    ]
+    source = embedded(tmp_path, scene={"script": script})
+    data = json.loads(source.read_text())
+    data["variables"] = [{"id": 8, "name": "Inventory", "type": "array", "length": 4}]
+    data["constants"] = [{"id": "price", "name": "Price", "value": 19}]
+    source.write_text(json.dumps(data))
+    out = tmp_path / "package"
+    report = import_project(source, out, strict=True)
+    assert report["arrays"] == {"8": {"field": "array_0", "length": 4}}
+    assert report["constants"] == {"price": 19}
+    with pyboy(build(out, tmp_path / "inventory.gbc", "INVENTORY", banked=True), frames=240) as emu:
+        assert emu.memory[DEBUG + 5] == 3 + 19 + 5 + 8 + 1 + 4 + 8
+        assert emu.memory[TRAP] == 0
+
+    data["scenes"][0]["script"] = [assign(variable("8", number(4)), number(3))]
+    source.write_text(json.dumps(data))
+    with pytest.raises(CompileError, match="array index"):
+        import_project(source, tmp_path / "invalid", strict=True)
+    data["scenes"][0]["script"] = [assign("1", number(4)), assign(last, number(3))]
+    source.write_text(json.dumps(data))
+    trapped = tmp_path / "trapped"
+    import_project(source, trapped, strict=True)
+    from pyboy import PyBoy
+
+    emu = PyBoy(
+        str(build(trapped, tmp_path / "trap.gbc", "ARRAY TRAP")),
+        window="null",
+        sound_emulated=False,
+        log_level="ERROR",
+    )
+    try:
+        emu.set_emulation_speed(0)
+        emu.tick(240, False, False)
+        assert emu.memory[STATUS : TRAP + 1] == [255, 3]
+    finally:
+        emu.stop(save=False)
+
+
+def test_split_variable_resource_and_budget(tmp_path):
+    project = tmp_path / "source"
+    shutil.copytree(SAMPLE, project)
+    scene = project / "project/scenes/quay/scene.gbsres"
+    values = project / "project/variables.gbsres"
+    meta = json.loads(values.read_text())
+    meta["variables"].append({"id": "2", "name": "Kit", "type": "array", "length": 8})
+    meta["constants"] = [{"id": "count", "name": "Count", "value": 45}]
+    values.write_text(json.dumps(meta))
+    data = json.loads(scene.read_text())
+    data["script"] = [
+        {
+            "command": "EVENT_ARRAY_SET",
+            "args": {"array": "2", "values": [{"type": "constant", "value": "count"}]},
+        }
+    ]
+    scene.write_text(json.dumps(data))
+    report = import_project(project, tmp_path / "out", strict=True)
+    assert report["arrays"]["2"]["length"] == 8
+    assert report["constants"] == {"count": 45}
+    meta["variables"].append({"id": "02", "name": "Duplicate", "type": "number"})
+    values.write_text(json.dumps(meta))
+    with pytest.raises(CompileError, match="duplicate variable id"):
+        import_project(project, tmp_path / "duplicate", strict=True)
+    meta["variables"].pop()
+    meta["variables"][1]["length"] = 512
+    values.write_text(json.dumps(meta))
+    with pytest.raises(CompileError, match="512-word WRAM budget"):
+        import_project(project, tmp_path / "invalid", strict=True)

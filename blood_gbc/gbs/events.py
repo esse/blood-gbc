@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from .project import direction, number, objects
+from .project import direction, number, objects, variable_id
 
 COMPARE = {"eq": "==", "ne": "!=", "lt": "<", "gt": ">", "lte": "<=", "gte": ">="}
 ARITHMETIC = {"add": "+", "sub": "-", "mul": "*", "band": "&", "bor": "|", "bxor": "^"}
@@ -71,14 +71,51 @@ class Events:
     def warn(self, text):
         self.project.warn(f"{self.scene['label']}, {self.owner}: {text}")
 
-    def variable(self, key):
-        if not isinstance(key, (int, str)) or not str(key) or key == "LAST_VARIABLE":
+    def reference(self, key):
+        if isinstance(key, dict) and key.get("type") == "variable":
+            key = key.get("value")
+        key = variable_id(key)
+        if not isinstance(key, str) or not key or key == "LAST_VARIABLE":
             raise Unsupported(f"unknown variable {key!r}")
-        key = str(key)
-        if re.fullmatch("[0-9]+", key):
-            key = key.lstrip("0") or "0"
+        resource = key
         if re.fullmatch("L[0-9]+", key):
+            resource = self.owner + "__" + key
             key = self.owner + ":" + key
+        spec = self.project.assets["variable"].get(resource, {})
+        if spec.get("type") == "array":
+            length = number(spec.get("length"), f"array {key!r} length", 512, 1)
+            arrays = self.project.arrays
+            info = arrays.setdefault(key, {"field": f"array_{len(arrays)}", "length": length})
+            return f"g.{info['field']}", length
+        return key, None
+
+    def array(self, key):
+        name, length = self.reference(key)
+        if length is None:
+            raise Unsupported(f"no array definition for {key!r}")
+        return name, length
+
+    def constant(self, key):
+        item = self.project.asset("constant", key)
+        value = number(item.get("value"), "constant", 65535, -32768)
+        return value if value < 32768 else value - 65536
+
+    def variable(self, key, depth=0):
+        subscript = key.get("index") if isinstance(key, dict) else None
+        key, length = self.reference(key)
+        if length is not None:
+            index = scalar(subscript) if subscript is not None else 0
+            if isinstance(index, dict) and index.get("type") == "constant":
+                index = self.constant(index.get("value"))
+            if isinstance(index, dict):
+                # Each array has a separate checked Blood object. A bad dynamic
+                # index must never access the next variable in the world.
+                index = f"({self.expr(index, depth + 1)}).to_u64()"
+            else:
+                index = number(index, "array index", length - 1)
+            return f"{key}[{index}]"
+        if subscript is not None:
+            raise Unsupported(f"indexed variable {key!r} has no array definition")
         index = self.project.variables.setdefault(key, len(self.project.variables))
         if index >= 512:
             raise CompileError("too many event variables for WRAM (maximum 512)")
@@ -94,7 +131,13 @@ class Events:
         if isinstance(value, dict):
             kind = value.get("type")
             if kind == "variable":
-                return self.variable(value.get("value"))
+                return self.variable(value, depth)
+            if kind == "constant":
+                return f"{self.constant(value.get('value'))}i16"
+            if kind == "len":
+                return f"{self.array(value.get('value'))[1]}i16"
+            if kind in ("bAND", "bOR", "bXOR"):
+                kind = kind.lower()
             if kind in ("true", "false"):
                 return "1i16" if kind == "true" else "0i16"
             if kind in COMPARE or kind in ARITHMETIC or kind in ("and", "or"):
@@ -119,6 +162,9 @@ class Events:
             return f"{self.expr(args.get('condition'))} != 0"
         if command == "EVENT_IF_INPUT":
             return f"gbc.Console.buttons() & ({buttons(args)}) != 0"
+        if command == "EVENT_IF_VALUE_IN_ARRAY":
+            name, _ = self.array(args.get("array"))
+            return f"game.contains({name}, {self.expr(args.get('value', 0))})"
         if command == "EVENT_IF_COLOR_SUPPORTED":
             return "true"
         if command == "EVENT_IF_CURRENT_SCENE_IS":
@@ -254,6 +300,29 @@ class Events:
             return self.menu(cmd, args)
         if cmd == "EVENT_AWAIT_INPUT":
             return [f"game.await_input({buttons(args)})"]
+        if cmd == "EVENT_ARRAY_SET":
+            name, length = self.array(args.get("array"))
+            values = args.get("values", [])
+            if not isinstance(values, list):
+                raise CompileError("expected an array of script values")
+            lines = [
+                f"{name}[{i}] = {self.expr(item if item is not None else 0)}"
+                for i, item in enumerate(values[:length])
+            ]
+            if len(values) < length:
+                lines.append(f"for i in {len(values)}..{length} {{ {name}[i] = 0 }}")
+            return lines
+        if cmd == "EVENT_ARRAY_FOR_EACH":
+            name, length = self.array(args.get("array"))
+            var = self.variable(args.get("variable"))
+            index = f"item_{self.count}"
+            body = self.block(children.get("true", []), depth + 1)
+            return [
+                f"for {index} in 0..{length} {{",
+                f"    {var} = {name}[{index}]",
+                *["    " + line for line in body],
+                "}",
+            ]
         if cmd == "EVENT_SWITCH_SCENE":
             index = self.project.scene_index(args.get("sceneId"))
             result = [
