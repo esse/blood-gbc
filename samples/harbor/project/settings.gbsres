@@ -1,0 +1,36 @@
+{
+  "_resourceType": "settings",
+  "startSceneId": "quay",
+  "startX": 5,
+  "startY": 10,
+  "startMoveSpeed": 2,
+  "startAnimSpeed": 6,
+  "startDirection": "right",
+  "defaultBackgroundPaletteIds": [
+    "meadow",
+    "tide",
+    "sand",
+    "slate",
+    "wood",
+    "pine",
+    "stone",
+    "paper"
+  ],
+  "defaultSpritePaletteIds": [
+    "courier",
+    "sailor",
+    "courier",
+    "courier",
+    "courier",
+    "courier",
+    "courier",
+    "courier"
+  ],
+  "defaultPlayerSprites": {
+    "TOPDOWN": "runner"
+  },
+  "colorMode": "color",
+  "spriteMode": "8x16",
+  "cartType": "mbc5",
+  "autoTileFlipEnabled": true
+}

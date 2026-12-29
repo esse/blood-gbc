@@ -130,6 +130,28 @@ def palettes_for(tiles: list[tuple[int, ...]]) -> list[list[int]]:
     return [sorted(p) for p in result]
 
 
+class Patterns:
+    """Share 8x8 patterns across palettes and horizontal or vertical mirrors."""
+
+    def __init__(self):
+        self.bitmap = bytearray()
+        self.lookup = {}
+
+    def add(self, shades: str) -> tuple[int, int]:
+        rows = tuple(shades[i : i + 8] for i in range(0, 64, 8))
+        if rows not in self.lookup:
+            index = len(self.bitmap) // 16
+            if index >= 384:
+                raise ValueError("more than 384 unique tiles after mirror and palette reuse")
+            self.bitmap.extend(encode(list(rows)))
+            for flip in (0, 0x20, 0x40, 0x60):
+                variant = rows[::-1] if flip & 0x40 else rows
+                if flip & 0x20:
+                    variant = tuple(row[::-1] for row in variant)
+                self.lookup.setdefault(variant, (index, flip))
+        return self.lookup[rows]
+
+
 def pack_png(path: Path, namespace: str) -> str:
     """Load a 32×32 tile background without replacing the font or low sprite IDs."""
     from PIL import Image
@@ -167,28 +189,18 @@ def pack_png(path: Path, namespace: str) -> str:
         for shade, color in enumerate(palette):
             lines.append(f"    gbc.Console.bg_color({p * 4 + shade}, 0x{color:04x})")
 
-    patterns = {}
-    bitmap, pairs = bytearray(), bytearray()
+    patterns = Patterns()
+    pairs = bytearray()
     for tile in tiles:
         p = next(i for i, palette in enumerate(palettes) if set(tile).issubset(palette))
         shades = "".join(str(palettes[p].index(v)) for v in tile)
-        rows = tuple(shades[i : i + 8] for i in range(0, 64, 8))
-        if rows not in patterns:
-            index = len(bitmap) // 16
-            if index >= 384:
-                raise ValueError("more than 384 unique tiles after mirror and palette reuse")
-            bitmap.extend(encode(list(rows)))
-            for flip in (0, 0x20, 0x40, 0x60):
-                variant = rows[::-1] if flip & 0x40 else rows
-                if flip & 0x20:
-                    variant = tuple(row[::-1] for row in variant)
-                patterns.setdefault(variant, (index, flip))
-        index, flags = patterns[rows]
+        index, flags = patterns.add(shades)
         if index < 256:
             pairs.extend((index, p | flags | 8))
         else:
             pairs.extend((index - 128, p | flags))
 
+    bitmap = patterns.bitmap
     lines.extend(tile_upload("tiles_alt", 0, bitmap[:4096]))
     lines.extend(tile_upload("tiles", 128, bitmap[4096:]))
     stride = 2 * (w // 8)

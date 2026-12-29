@@ -1,0 +1,11 @@
+{
+  "_resourceType": "variables",
+  "variables": [
+    {
+      "id": "0",
+      "name": "Has Ticket",
+      "symbol": "var_ticket"
+    }
+  ],
+  "constants": []
+}

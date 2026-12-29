@@ -1,0 +1,23 @@
+namespace checks.scene_io
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.clear_sprites()
+        gbc.Console.metasprite(38, 6, 8, b"\x00\x00\x4d\x00\x08\xfe\x4e\x20")
+        gbc.Console.blit(31, 31, 2, 2, 3, 1, b"x0A\x01B\x02y0C\x03D\x04")
+        gbc.Console.write(0, gbc.Console.lookup(2, b"01234"))
+        gbc.Console.window(16, 0, b"   WINDOW IS OPEN   PRESS A TO CONTINUE ")
+        loop {
+            gbc.Console.present()
+            let mode = gbc.Console.read(254)
+            if mode == 255 { break }
+            if mode == 1 { gbc.Console.window(0, 0, b"") }
+            if mode == 2 { gbc.Console.blit(0, 0, 2, 1, 2, 1, b"0000") }
+            if mode == 3 { gbc.Console.metasprite(39, 0, 0, b"00000000") }
+            if mode == 4 { gbc.Console.window(17, 0, b"too short") }
+            if mode == 5 { gbc.Console.write(0, gbc.Console.lookup(10, b"01234")) }
+            if mode == 6 { gbc.Console.blit(255, 255, 1, 1, 1, 65535, b"00") }
+            if mode == 7 { gbc.Console.clear_sprites() }
+        }
+    }
+}

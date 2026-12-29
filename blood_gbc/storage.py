@@ -1,4 +1,4 @@
-"""Static activation records for the acyclic Blood call graph."""
+"""Overlay static activation records and spill recursive calls into dynamic WRAM."""
 
 from __future__ import annotations
 
@@ -15,6 +15,10 @@ from .ir import Layout, callee, display_name
 
 FRAME_BASE = 0xC300
 STACK_FLOOR = 0xDF00
+
+
+def aligned(offset: int, alignment: int) -> int:
+    return (offset + alignment - 1) & -alignment
 
 
 def temporary_lifetimes(fn: llvm.ValueRef) -> dict:
@@ -44,13 +48,17 @@ def temporary_lifetimes(fn: llvm.ValueRef) -> dict:
 
 
 class Frame:
-    def __init__(self, func: llvm.ValueRef, number: int, layout: Layout):
+    def __init__(self, func: llvm.ValueRef, number: int, layout: Layout, group: int | None):
         self.fn = func
         suffix = re.sub("[^A-Za-z0-9_]", "_", display_name(func.name))
         self.label = f"Fn{number}_{suffix}" if number else "BloodMain"
         self.base = FRAME_BASE
         self.depth = 1
         self.size = 0
+        self.group = group
+        self.alignment = 1
+        self.local_bytes = 0
+        self.objects = {}
         self.slots = {}
         self.phi_bytes = 0
         self.constants = {}
@@ -78,9 +86,25 @@ class Frame:
                     count = next(ins.operands)
                     if count.value_kind != llvm.ValueKind.constant_int:
                         raise CompileError("dynamic stack allocations are unsupported")
-                    n = layout.data.get_abi_size(layout.source(ins)) * count.get_constant_value()
-                    obj = self.alloc(max(n, 1))
-                    self.slots[ins] = Value(4, obj.place, address=True)
+                    source = layout.source(ins)
+                    n = layout.data.get_abi_size(source) * count.get_constant_value()
+                    match = re.search(r", align (\d+)", str(ins))
+                    alignment = int(match[1]) if match else layout.data.get_abi_alignment(source)
+                    if alignment > 16:
+                        raise CompileError("stack alignment exceeds 16 bytes")
+                    self.alignment = max(self.alignment, alignment)
+                    if group is not None:
+                        # Keep pointers into an outer invocation valid when a
+                        # recursive call reuses its scalar register slots.
+                        slot = self.alloc(4)
+                        self.slots[ins] = slot
+                        self.local_bytes = aligned(self.local_bytes, alignment)
+                        self.objects[slot] = self.local_bytes
+                        self.local_bytes += max(n, 1)
+                    else:
+                        self.size = aligned(self.size, alignment)
+                        obj = self.alloc(max(n, 1))
+                        self.slots[ins] = Value(4, obj.place, address=True)
                 elif ins.type.type_kind != llvm.TypeKind.void and ins not in last_use:
                     size = layout.size(ins.type)
                     self.slots[ins] = self.alloc(size)
@@ -114,41 +138,108 @@ class Frame:
         return Value(size, f"w{self.label} + {offset}")
 
 
+def components(functions: list[llvm.ValueRef], edges: dict[str, set[str]]) -> list[list[str]]:
+    """Kosaraju's second pass. Input is already in reverse DFS finish order."""
+    callers = defaultdict(list)
+    for name, targets in edges.items():
+        for target in targets:
+            callers[target].append(name)
+    done = set()
+    groups = []
+    for fn in functions:
+        if fn.name in done:
+            continue
+        members = []
+        todo = [fn.name]
+        while todo:
+            name = todo.pop()
+            if name not in done:
+                done.add(name)
+                members.append(name)
+                todo.extend(callers[name])
+        groups.append(members)
+    return groups
+
+
 def allocate(
     functions: list[llvm.ValueRef], layout: Layout, *, banked: bool = False
 ) -> dict[str, Frame]:
+    names = {fn.name for fn in functions}
+    edges = {
+        fn.name: {
+            callee(ins) for block in fn.blocks for ins in block.instructions if ins.opcode == "call"
+        }
+        & names
+        for fn in functions
+    }
+    groups = components(functions, edges)
+    recursive = {
+        name: number
+        for number, group in enumerate(groups)
+        for name in group
+        if len(group) > 1 or name in edges[name]
+    }
     frames = {}
     for number, fn in enumerate(functions):
         try:
-            frames[fn.name] = Frame(fn, number, layout)
+            frames[fn.name] = Frame(fn, number, layout, recursive.get(fn.name))
         except CompileError as err:
             raise CompileError(f"{display_name(fn.name)}: {err}") from err
-    for frame in frames.values():
-        end = frame.base + frame.size
-        if end > STACK_FLOOR:
+    # A nested call can cross several recursive components. Keep the top of
+    # the shared downward stack aligned after every spill or local allocation.
+    alignment = max((frames[name].alignment for name in recursive), default=1)
+    for name in recursive:
+        frame = frames[name]
+        frame.size = aligned(frame.size, alignment)
+        frame.local_bytes = aligned(frame.local_bytes, alignment)
+    for group in groups:
+        members = [frames[name] for name in group]
+        base = max(f.base for f in members)
+        if members[0].group is None:
+            base = aligned(base, members[0].alignment)
+        depth = max(f.depth for f in members)
+        end = base + max(f.size for f in members)
+        need = end + max(f.local_bytes for f in members)
+        if need > STACK_FLOOR:
             raise CompileError(
-                f"WRAM exhausted in {display_name(frame.fn.name)}: "
-                f"need {end - FRAME_BASE} bytes, budget {STACK_FLOOR - FRAME_BASE}"
+                f"WRAM exhausted in {display_name(group[0])}: "
+                f"need {need - FRAME_BASE} bytes, budget {STACK_FLOOR - FRAME_BASE}"
             )
         # Reserve 64 bytes for runtime helpers. A banked call pushes a
         # return address, a saved bank and the invocation return address.
         max_depth = 32 if banked else 96
-        if frame.depth > max_depth:
+        if depth > max_depth:
             raise CompileError(f"call depth exceeds the {max_depth}-level cartridge stack limit")
-        for block in frame.fn.blocks:
-            for ins in block.instructions:
-                if ins.opcode == "call" and (child := frames.get(callee(ins))):
-                    # Siblings may share storage, a live caller and callee never do.
-                    child.base = max(child.base, end)
-                    child.depth = max(child.depth, frame.depth + 1)
+        for frame in members:
+            frame.base = base
+            frame.depth = depth
+            for target in edges[frame.fn.name]:
+                child = frames[target]
+                if frame.group is not None and child.group == frame.group:
+                    continue
+                child.base = max(child.base, end)
+                child.depth = max(child.depth, depth + 1)
     return frames
 
 
-def memory_sections(frames: dict[str, Frame]) -> list[str]:
+def memory_sections(frames: dict[str, Frame], *, heap: bool = False) -> list[str]:
     end = max(f.base + f.size for f in frames.values())
+    recursive = [f for f in frames.values() if f.group is not None]
+    transfer = max(
+        (max(f.result.size, sum(f.slots[arg].size for arg in f.fn.arguments)) for f in recursive),
+        default=0,
+    )
+    start = end + transfer
+    if heap:
+        # Keep payloads at least 16-byte aligned, including the first one.
+        start = aligned(start, 16)
+    if start + max((f.local_bytes for f in recursive), default=0) > STACK_FLOOR:
+        raise CompileError("WRAM exhausted by recursive call storage")
     lines = [
         f'SECTION "Static frames", WRAM0[${FRAME_BASE:x}]',
         f"wFramesBase: ds {end - FRAME_BASE}",
+        f"wTransfer: ds {transfer}",
+        f"DEF DynamicBase EQU ${start:x}",
         f'SECTION "CPU stack", WRAM0[${STACK_FLOOR:x}]',
         f"wStack: ds {0xE000 - STACK_FLOOR}",
     ]

@@ -137,6 +137,19 @@ class Libretro:
         for _ in range(frames):
             self.core.retro_run()
 
+    def submit(self, mode: int, data: bytes, limit=400) -> bytes:
+        """Same cartridge mailbox as the PyBoy tests, backed by the core's WRAM."""
+        ram = self.regions[0xC000]
+        assert ram[0x1FF] == 2
+        ram[0x100 : 0x100 + len(data)] = data
+        ram[0x1FE], ram[0x1FF] = mode, 1
+        for _ in range(limit):
+            self.advance(1)
+            assert ram[0xA1] == 0
+            if ram[0x1FF] == 2:
+                return bytes(ram[0x100:0x200])
+        raise AssertionError(f"libretro timeout in mode {mode} with {data!r}")
+
     def __enter__(self):
         return self
 

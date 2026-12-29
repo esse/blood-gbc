@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "slate",
+  "name": "Slate",
+  "colors": [
+    "FFF8CD",
+    "FE9161",
+    "C44059",
+    "492652"
+  ]
+}

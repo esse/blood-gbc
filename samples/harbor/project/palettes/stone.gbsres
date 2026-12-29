@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "stone",
+  "name": "Stone",
+  "colors": [
+    "FFF7D6",
+    "86DBCB",
+    "51939F",
+    "34355E"
+  ]
+}

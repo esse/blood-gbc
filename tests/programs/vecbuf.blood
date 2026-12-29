@@ -1,0 +1,35 @@
+namespace checks.vecbuf
+
+fn edit(n: u8) needs { gbc.Console } {
+    let v = Vec.new<u8>()
+    v.resize_u8(n.to_u64(), 7)
+    v.push_str("boat")
+    v.push_u16_le(0x1234)
+    v.insert(0, 9) ?? ()
+    let c = v.remove(2) ?? 0u8
+    gbc.Console.write(1, c)
+    gbc.Console.write(2, v[0])
+    gbc.Console.write(3, v.len().to_u8())
+    gbc.Console.write(4, v[v.len() - 1])
+    gbc.Console.write(5, v[1])
+    v.truncate(2)
+    v.clear()
+    v.resize_u8(5, 1)
+    v.copy_from_slice(1, b"XYZ", 0, 3)
+    for i in 0..5 { gbc.Console.write(6 + i.to_u8(), v[i]) }
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                edit(gbc.Console.read(0))
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}

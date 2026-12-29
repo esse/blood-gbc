@@ -20,8 +20,17 @@ wFrames: ds 2
 wScrollX: ds 1
 wScrollY: ds 1
 wArgs: ds 16
+IF DEF(SCENES)
+wWindow: ds 2
+ENDC
 IF DEF(BANKED)
 wBank: ds 2
+ENDC
+
+IF DEF(DYNAMIC)
+SECTION "Dynamic memory bounds", WRAM0[$c0c0]
+wHeapEnd: ds 2
+wRecTop: ds 2
 ENDC
 
 SECTION "Diagnostic page", WRAM0[$c100]
@@ -54,6 +63,14 @@ Start:
     ld hl, wOAM
     ld bc, $200
     call Clear
+IF DEF(DYNAMIC)
+    ld a, LOW(DynamicBase)
+    ld [wHeapEnd], a
+    ld a, HIGH(DynamicBase)
+    ld [wHeapEnd + 1], a
+    ld a, HIGH(wStack)
+    ld [wRecTop + 1], a
+ENDC
     ld a, 1
     ldh [rVBK], a
     ld hl, $8000
@@ -113,6 +130,7 @@ DefaultPalette:
 BadArgument:
     ld a, 6
 Trap:
+    ld sp, $e000
     ld [wTrap], a
     ; Restore the blank tile and font even if a game replaced every glyph.
     call gbc_silence
@@ -238,7 +256,19 @@ gbc_present:
     ldh [rSCX], a
     ld a, [wScrollY]
     ldh [rSCY], a
+IF DEF(SCENES)
+    ld a, 7
+    ldh [$ff4b], a
+    ld a, [wWindow + 1]
+    ldh [$ff4a], a
+    ld a, [wWindow]
+    or a
+    call nz, ClipWindowSprites
+    ld a, [wWindow]
+    or $93
+ELSE
     ld a, $93
+ENDC
     ldh [rLCDC], a
     ld hl, wFrames
     inc [hl]

@@ -74,21 +74,6 @@ def test_diagnostics_leave_previous_rom_intact(tmp_path, capsys):
         ),
         (
             (
-                "fn f(x:u8) -> u8 { if x == 0 { 0 } else { f(x - 1) + 1 } }\n"
-                "pub fn main() { provide { gbc.Console } { gbc.Console.write(0, f(gbc.Console.buttons())) } }"
-            ),
-            "recursion",
-        ),
-        (
-            (
-                "pub fn main() { provide { gbc.Console } {\n"
-                "let a = gbc.Console.buttons().to_f32() * 1.6f32\n"
-                "gbc.Console.write(0, a.to_u8()) } }"
-            ),
-            "unsupported type float",
-        ),
-        (
-            (
                 'extern service Mystery { fn unknown() = "gbc_mystery" }\n'
                 "pub fn main() { provide { Mystery } { Mystery.unknown() } }"
             ),
@@ -189,3 +174,24 @@ def test_call_depth_budget(tmp_path, banked, depth):
     (project / "main.blood").write_text("\n".join(lines))
     with pytest.raises(CompileError, match=f"{depth}-level cartridge stack limit"):
         build(project, tmp_path / "deep.gbc", "DEEP", banked=banked)
+
+
+def test_runtime_signatures_and_indirect_calls_are_checked(tmp_path):
+    source = (ROOT / "tests/fixtures/allocator/allocator.ll").read_text()
+    shard = tmp_path / "input.ll"
+    shard.write_text(
+        source.replace("@malloc(i32)", "@malloc()").replace("@malloc(i32 %word)", "@malloc()")
+    )
+    with pytest.raises(CompileError, match="expected malloc with type"):
+        compile_ir(tmp_path)
+    shard.write_text(
+        source.replace(
+            "%block = call ptr @malloc(i32 %word)",
+            """
+        %callback = inttoptr i32 %word to ptr
+        %block = call ptr %callback(i32 %word)
+    """,
+        )
+    )
+    with pytest.raises(CompileError, match="indirect calls are unsupported"):
+        compile_ir(tmp_path)

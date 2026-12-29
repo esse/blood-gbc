@@ -1,0 +1,51 @@
+{
+  "_resourceType": "actor",
+  "_index": 0,
+  "id": "porter",
+  "name": "Keeper",
+  "symbol": "actor_porter",
+  "coordinateType": "tiles",
+  "prefabId": "",
+  "x": 9,
+  "y": 10,
+  "frame": 0,
+  "animate": false,
+  "spriteSheetId": "keeper",
+  "paletteId": "",
+  "direction": "left",
+  "moveSpeed": 1,
+  "animSpeed": 8,
+  "isPinned": false,
+  "persistent": false,
+  "collisionGroup": "",
+  "collisionExtraFlags": [],
+  "prefabScriptOverrides": {},
+  "script": [
+    {
+      "id": "e146",
+      "command": "EVENT_TEXT",
+      "args": {
+        "text": "A ticket for you!\nHead east along\nthe pier."
+      }
+    },
+    {
+      "id": "e147",
+      "command": "EVENT_SET_TRUE",
+      "args": {
+        "variable": "0"
+      }
+    },
+    {
+      "id": "e148",
+      "command": "EVENT_ACTOR_HIDE",
+      "args": {
+        "actorId": "$self$"
+      }
+    }
+  ],
+  "startScript": [],
+  "updateScript": [],
+  "hit1Script": [],
+  "hit2Script": [],
+  "hit3Script": []
+}

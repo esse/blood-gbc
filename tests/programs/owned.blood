@@ -1,0 +1,75 @@
+namespace checks.owned
+
+pub enum Chain {
+    End,
+    Link { n: u8, tail: Chain },
+}
+
+fn chain(n: u8) -> Chain {
+    if n == 0 { return Chain.End }
+    Chain.Link { n: n, tail: chain(n - 1) }
+}
+
+fn total(item: Chain) -> u16 {
+    match item {
+        Chain.End => 0,
+        Chain.Link { n, tail } => n.to_u16() + total(tail),
+    }
+}
+
+pub enum Tree { Leaf { value: u8 }, Branch { left: Tree, right: Tree } }
+
+fn make(n: u8) -> Tree {
+    if n == 0 { return Tree.Leaf { value: 1 } }
+    Tree.Branch { left: make(n - 1), right: make(n - 1) }
+}
+
+fn count(item: Tree) -> u16 {
+    match item {
+        Tree.Leaf { value } => value.to_u16(),
+        Tree.Branch { left, right } => count(left) + count(right),
+    }
+}
+
+fn nested(n: u8) needs { gbc.Console } {
+    let rows = Vec.new<Vec<u8>>()
+    for i in 0..n.to_u64() {
+        let v = Vec.filled<u8>(i + 1, 0)
+        v[0] = i.to_u8()
+        rows.push(v)
+    }
+    let other = rows.clone()
+    rows[0][0] = 100
+    gbc.Console.write(1, rows[0][0])
+    gbc.Console.write(2, other[0][0])
+    gbc.Console.write(3, other[(n - 1).to_u64()][0])
+}
+
+fn run(mode: u8, n: u8) needs { gbc.Console } {
+    if mode == 0 {
+        let c = chain(n)
+        let result = total(c)
+        gbc.Console.write(1, result.to_u8())
+        gbc.Console.write(2, (result >> 8).to_u8())
+    } else if mode == 1 {
+        let tree = make(n)
+        gbc.Console.write(1, count(tree).to_u8())
+    } else {
+        nested(n)
+    }
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                run(gbc.Console.read(254), gbc.Console.read(0))
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}

@@ -1,0 +1,46 @@
+namespace checks.strings
+
+fn manipulate(n: u8) needs { gbc.Console } {
+    let s = "start-"
+    for i in 0..n.to_u64() { s.push("hello") }
+    let clone = s.clone()
+    gbc.Console.write(16, if s == clone { 1 } else { 0 })
+    s.push(".")
+    gbc.Console.write(17, if s == clone { 1 } else { 0 })
+    gbc.Console.write(18, s.len().to_u8())
+    gbc.Console.write(19, clone.len().to_u8())
+    gbc.Console.write(20, s.byte(6))
+    gbc.Console.write(21, s.byte(s.len()-1))
+    gbc.Console.write(22, clone.byte(clone.len()-1))
+    let builder = str.with_capacity(n.to_u64())
+    builder.push("amber")
+    builder.push(" sky")
+    builder.reserve(64)
+    gbc.Console.write(23, builder.byte(7))
+    builder.clear()
+    gbc.Console.write(24, builder.len().to_u8())
+    builder.push("again")
+    gbc.Console.write(25, builder.byte(0))
+}
+
+fn format_value(n: u64) needs { gbc.Console } {
+    let caption = "Score: $n"
+    gbc.Console.write(16, caption.len().to_u8())
+    gbc.Console.text(0, 0, 0, std.bytes.of_str(caption).view_of())
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                if gbc.Console.read(254) == 0 { manipulate(gbc.Console.read(0)) }
+                else { format_value(checks.wide.read64(0)) }
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}

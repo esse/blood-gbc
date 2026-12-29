@@ -74,6 +74,10 @@ def rom_arrays(fn: llvm.ValueRef, layout: Layout) -> tuple[dict, set]:
                     "gbc_tiles_alt",
                     "gbc_text",
                     "gbc_map",
+                    "gbc_blit",
+                    "gbc_lookup",
+                    "gbc_metasprite",
+                    "gbc_window",
                 }:
                     if user in order:
                         first_read = min(first_read, order[user])

@@ -1,0 +1,257 @@
+"""Read GB Studio 3 single-file and 4 split JSON resources without running project code."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .. import CompileError
+
+DIRECTIONS = ("right", "left", "up", "down")
+# Lookup names in the embedded format and folder names under assets/.
+COLLECTIONS = {
+    "scene": "scenes",
+    "background": "backgrounds",
+    "tileset": "tilesets",
+    "sprite": "spriteSheets",
+    "palette": "palettes",
+    "actorPrefab": "actorPrefabs",
+    "triggerPrefab": "triggerPrefabs",
+    "script": "customEvents",
+}
+
+
+def number(value, where: str, high=255, low=0) -> int:
+    if isinstance(value, str) and re.fullmatch(r"-?\d{1,8}", value):
+        value = int(value)
+    if type(value) not in (int, float) or not low <= value <= high or int(value) != value:
+        raise CompileError(f"{where} must be an integer in {low}..{high}")
+    return int(value)
+
+
+def objects(value, where: str) -> list[dict]:
+    if not isinstance(value, list) or not all(isinstance(obj, dict) for obj in value):
+        raise CompileError(f"{where} must be an array of objects")
+    return value
+
+
+def direction(value) -> int:
+    if isinstance(value, dict) and value.get("type") == "direction":
+        value = value.get("value")
+    if value not in DIRECTIONS:
+        raise CompileError(f"unknown facing direction {value!r}")
+    return DIRECTIONS.index(value)
+
+
+def unpack(value, size: int, field: str, *, tilemap=False) -> list[int]:
+    """Decode bounded 8-bit hex RLE or the base-36 tilemap layer encoding."""
+    if value is None or value == "" or value == []:
+        return [0] * size
+    if isinstance(value, list):
+        if len(value) > size:
+            raise CompileError(f"{field} exceeds the scene dimensions")
+        result = [number(n, field, 0xFFFFFF if tilemap else 255) for n in value]
+    elif isinstance(value, str):
+        result = []
+        pos = 0
+        while pos < len(value):
+            if tilemap:
+                match = re.compile(
+                    r"([0-9a-z]{1,6})(?::([0-9a-z]{1,6}))?(?:;|$)", re.IGNORECASE
+                ).match(value, pos)
+            else:
+                match = re.compile(r"([0-9a-f]{2})(?:!|([0-9a-f]{1,6})\+)", re.IGNORECASE).match(
+                    value, pos
+                )
+            if not match:
+                raise CompileError(f"invalid compressed {field} at character {pos}")
+            base = 36 if tilemap else 16
+            n, count = int(match[1], base), int(match[2] or "1", base)
+            if not count or count > size - len(result):
+                raise CompileError(f"invalid run length for {field} at character {pos}")
+            result.extend([n] * count)
+            pos = match.end()
+    else:
+        raise CompileError(f"{field} must be an array or a compressed string")
+    # Editors may omit the unused end of a color or collision map.
+    result.extend([0] * (size - len(result)))
+    return result
+
+
+def read_json(path: Path) -> dict:
+    try:
+        if path.stat().st_size > 16 * 1024 * 1024:
+            raise CompileError(f"{path.name} exceeds the 16 MiB resource limit")
+        result = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, RecursionError) as err:
+        raise CompileError(f"cannot read {path.name}: {err}") from err
+    if not isinstance(result, dict):
+        raise CompileError(f"{path.name} must contain a JSON object")
+    return result
+
+
+def safe_path(root: Path, path: Path) -> Path:
+    if not path.resolve().is_relative_to(root):
+        raise CompileError(f"resource path leaves the project directory: {path.name}")
+    return path
+
+
+def order(item: dict):
+    return number(item.get("_index", 0), "resource _index", 1_000_000, -1)
+
+
+@dataclass
+class Project:
+    path: Path
+    name: str
+    version: str
+    settings: dict
+    scenes: list[dict]
+    assets: dict[str, dict[str, dict]]
+    warnings: list[str] = field(default_factory=list)
+    variables: dict[str, int] = field(default_factory=dict)
+    images: dict = field(default_factory=dict)
+
+    def warn(self, message):
+        if message not in self.warnings:
+            self.warnings.append(message)
+
+    def asset(self, kind, key) -> dict:
+        if not isinstance(key, str) or key not in self.assets[kind]:
+            raise CompileError(f"missing {kind} resource {key!r}")
+        return self.assets[kind][key]
+
+    def scene_index(self, key) -> int:
+        for i, scene in enumerate(self.scenes):
+            if scene["id"] == key:
+                return i
+        raise CompileError(f"missing scene {key!r}")
+
+    def image(self, kind, key):
+        from PIL import Image
+
+        if (kind, key) in self.images:
+            return self.images[kind, key]
+        item = self.asset(kind, key)
+        filename = item.get("filename")
+        if not isinstance(filename, str) or not filename.lower().endswith(".png"):
+            raise CompileError(f"{kind} {key!r} needs a PNG filename")
+        name = Path(filename.replace("\\", "/"))
+        if name.is_absolute() or ".." in name.parts:
+            raise CompileError(f"invalid project asset path {filename!r}")
+        root = self.path.parent
+        folder = root / "assets"
+        if item.get("plugin"):
+            plugin = item["plugin"]
+            if (
+                not isinstance(plugin, str)
+                or not re.fullmatch(r"[\w./-]+", plugin)
+                or ".." in Path(plugin).parts
+                or plugin.startswith("/")
+            ):
+                raise CompileError("invalid plugin asset directory")
+            folder = root / "plugins" / plugin
+        path = safe_path(root, folder / (kind + "s") / name)
+        try:
+            with Image.open(path, formats=["PNG"]) as source:
+                w, h = source.size
+                if source.is_animated or w % 8 or h % 8 or max(w, h) > 2040 or w * h > 1_048_320:
+                    raise CompileError(
+                        f"{filename}: expected a still, 8-pixel-aligned GB Studio PNG within the map size limits"
+                    )
+                image = source.convert("RGBA")
+        except (OSError, Image.DecompressionBombError) as err:
+            raise CompileError(f"cannot load {kind} PNG {filename!r}: {err}") from err
+        self.images[kind, key] = image
+        return image
+
+
+def load(path: Path) -> Project:
+    if path.is_dir():
+        matches = sorted(path.glob("*.gbsproj"))
+        if len(matches) != 1:
+            raise CompileError("expected exactly one .gbsproj in the given directory")
+        path = matches[0]
+    if path.suffix.lower() != ".gbsproj":
+        raise CompileError("expected a GB Studio .gbsproj or its directory")
+    path = path.resolve()
+    data = read_json(path)
+    version = str(data.get("_version") or ("3" if "scenes" in data else "4"))
+    if version.split(".")[0] not in ("3", "4"):
+        raise CompileError(
+            f"unsupported GB Studio version {version!r}. Open and save the project with GB Studio 4"
+        )
+    settings = data.get("settings", {})
+    if not isinstance(settings, dict):
+        raise CompileError("invalid project settings")
+    resources = {kind: objects(data.get(key, []), key) for kind, key in COLLECTIONS.items()}
+    if not resources["sprite"] and "sprites" in data:
+        resources["sprite"] = objects(data["sprites"], "sprites")
+    root = path.parent
+    if "scenes" not in data:
+        children = defaultdict(list)
+        folders = {}
+        for folder in ("project", "assets/backgrounds", "assets/sprites", "assets/tilesets"):
+            for resource in sorted((root / folder).rglob("*.gbsres")):
+                obj = read_json(safe_path(root, resource))
+                kind = obj.get("_resourceType")
+                if kind == "settings":
+                    settings.update(obj)
+                elif kind in ("actor", "trigger"):
+                    parent = next(
+                        (p.parent for p in resource.parents if p.name == kind + "s"), None
+                    )
+                    children[parent, kind].append(obj)
+                elif kind in resources:
+                    resources[kind].append(obj)
+                    if kind == "scene":
+                        folders[resource.parent] = obj
+        for (parent, kind), items in children.items():
+            if parent not in folders:
+                raise CompileError(f"orphaned {kind} resource {items[0].get('id')!r}")
+            folders[parent][kind + "s"] = sorted(items, key=order)
+    scenes = sorted(resources["scene"], key=order)
+    if not 1 <= len(scenes) <= 255:
+        raise CompileError("expected 1..255 GB Studio scenes")
+    assets = {}
+    for kind, items in resources.items():
+        by_id = {}
+        for item in items:
+            key = item.get("id")
+            if not isinstance(key, str) or not key or key in by_id:
+                raise CompileError(f"missing or duplicate {kind} id {key!r}")
+            by_id[key] = item
+        assets[kind] = by_id
+    project = Project(path, str(data.get("name", path.stem)), version, settings, scenes, assets)
+    for i, scene in enumerate(scenes):
+        label = f"scene {i} ({scene.get('name') or scene['id']})"
+        scene["label"] = label
+        if scene.get("type", "TOPDOWN") != "TOPDOWN":
+            project.warn(f"{label}: {scene.get('type')} uses top-down movement")
+        if scene.get("parallax") or scene.get("scrollBounds"):
+            project.warn(f"{label}: custom camera bounds and parallax are not imported")
+        for kind in ("actor", "trigger"):
+            members = objects(scene.get(kind + "s", []), label + " " + kind + "s")
+            ids = set()
+            for index, obj in enumerate(members):
+                key = obj.get("id")
+                if not isinstance(key, str) or not key or key in ids:
+                    raise CompileError(f"{label}: missing or duplicate {kind} id {key!r}")
+                ids.add(key)
+                if obj.get("prefabId"):
+                    prefab = project.asset(kind + "Prefab", obj["prefabId"])
+                    # Instance positions and identifiers belong to the scene.
+                    merged = {**prefab, **obj}
+                    for name, script in prefab.items():
+                        if name.lower().endswith("script"):
+                            merged[name] = script
+                    if obj.get("prefabScriptOverrides"):
+                        project.warn(
+                            f"{label}: {kind} {key} uses the prefab script without instance overrides"
+                        )
+                    members[index] = merged
+            scene[kind + "s"] = members
+    return project

@@ -1,0 +1,95 @@
+/// Orbit Desk. Compute one quadrant once on the CPU, reuse it for every orbit.
+namespace orbits
+
+// Recursively bisect the arc between two unit vectors. Normalizing the
+// midpoint gives equal angles, so the planets move at constant angular speed.
+fn arc(mut radii: Vec<u8>, ax: f32, ay: f32, bx: f32, by: f32, depth: u8) {
+    if depth == 0 {
+        radii.push((ax * 60.0f32 + 0.5f32).to_u8())
+        return
+    }
+    let dx = ax + bx
+    let dy = ay + by
+    let scale = 1.0f32 / (dx * dx + dy * dy).sqrt()
+    let x = dx * scale
+    let y = dy * scale
+    arc(mut radii, ax, ay, x, y, depth - 1)
+    arc(mut radii, x, y, bx, by, depth - 1)
+}
+
+@overflow(wrap)
+fn cosine(radii: [u8], phase: u8) -> i16 {
+    let fraction = phase & 31
+    let index = if phase & 32 != 0 { 32 - fraction } else { fraction }
+    let radius = radii[index.to_u64()].to_i16()
+    if (phase + 32) & 64 != 0 { -radius } else { radius }
+}
+
+@overflow(wrap)
+fn draw(radii: [u8], tick: u8) needs { gbc.Console } {
+    let x = 80i16 + cosine(radii, tick)
+    let y = 67i16 + ((cosine(radii, tick - 32) * 5) >> 3)
+    let mx = x + (cosine(radii, tick * 5) >> 2)
+    let my = y + (cosine(radii, tick * 5 - 32) >> 2)
+    gbc.Console.sprite(0, mx.to_u8() - 4, my.to_u8() - 4, orbits.objects.MOON, 2)
+    let left = x.to_u8() - 8
+    let top = y.to_u8() - 8
+    let first = orbits.objects.EARTH
+    gbc.Console.sprite(1, left, top, first, 0)
+    gbc.Console.sprite(2, left + 8, top, first + 1, 0)
+    gbc.Console.sprite(3, left, top + 8, first + 2, 0)
+    gbc.Console.sprite(4, left + 8, top + 8, first + 3, 0)
+    let px = 80i16 + (cosine(radii, tick * 3 + 16) >> 1)
+    let py = 67i16 + ((cosine(radii, tick * 3 - 16) * 5) >> 4)
+    gbc.Console.sprite(5, px.to_u8() - 4, py.to_u8() - 4, orbits.objects.EMBER, 1)
+}
+
+@overflow(wrap)
+fn run(radii: [u8]) needs { gbc.Console } {
+    gbc.Console.screen_off()
+    orbits.sky.load()
+    orbits.objects.load()
+    gbc.Console.text(1, 1, 7, b"ORBIT DESK")
+    gbc.Console.text(1, 16, 6, b"A PAUSE  B REVERSE")
+    let tick = 0u8
+    let reverse = false
+    let paused = false
+    let speed = 1u8
+    let prev = 0u8
+    loop {
+        draw(radii, tick)
+        if paused { gbc.Console.text(13, 1, 6, b"PAUSED") }
+        else {
+            gbc.Console.text(13, 1, 6, if reverse { b"<    X" } else { b">    X" })
+            gbc.Console.cell(17, 1, '0' + speed, 6)
+        }
+        gbc.Console.write(0, tick)
+        gbc.Console.write(1, speed)
+        gbc.Console.write(2, if paused { 1 } else { 0 })
+        gbc.Console.write(3, if reverse { 1 } else { 0 })
+        gbc.Console.present()
+        let keys = gbc.Console.buttons()
+        let pressed = keys & (keys ^ prev)
+        prev = keys
+        if pressed & gbc.START != 0 { break }
+        if pressed & gbc.A != 0 { paused = !paused }
+        if pressed & gbc.B != 0 { reverse = !reverse }
+        if pressed & gbc.RIGHT != 0 && speed < 4 { speed *= 2 }
+        if pressed & gbc.LEFT != 0 && speed > 1 { speed /= 2 }
+        if !paused {
+            if reverse { tick -= speed } else { tick += speed }
+        }
+    }
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.text(4, 8, 0, b"PLOTTING ...")
+        gbc.Console.present()
+        let radii = Vec.new<u8>()
+        arc(mut radii, 1.0f32, 0.0f32, 0.0f32, 1.0f32, 5)
+        radii.push(0)
+        for i in 0..33 { gbc.Console.write(32 + i.to_u8(), radii[i]) }
+        run(radii.view_of())
+    }
+}

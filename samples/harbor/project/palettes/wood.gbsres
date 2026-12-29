@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "wood",
+  "name": "Wood",
+  "colors": [
+    "FFF9D1",
+    "EEBF73",
+    "A66154",
+    "433058"
+  ]
+}

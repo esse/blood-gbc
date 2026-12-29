@@ -1,0 +1,76 @@
+namespace checks.heap
+
+fn vectors(n: u8) needs { gbc.Console } {
+    let v = Vec.with_capacity<u16>(2)
+    v.push(500)
+    let guard = Vec.filled<u8>(30, n)
+    // Keep guard live, so growing v must relocate it at least once.
+    for i in 0..n.to_u64() { v.push(i.to_u16() + 1) }
+    v.reserve(32)
+    let other = v.clone()
+    v[0] = 9
+    let r = 0u16
+    for a in other { r += a }
+    gbc.Console.write(1, r.to_u8())
+    gbc.Console.write(2, (r >> 8).to_u8())
+    gbc.Console.write(3, guard[29])
+    gbc.Console.write(4, v[0].to_u8())
+    gbc.Console.write(5, (v.pop() ?? 999).to_u8())
+}
+
+fn boxes(n: u8) needs { gbc.Console } {
+    let vs = Vec.new<Box<u16>>()
+    for i in 0..n.to_u64() {
+        let p = Box.new(1024u16 + i.to_u16())
+        vs.push(p.clone())
+    }
+    let r = 0u16
+    for i in 0..n.to_u64() { r += vs[i].get() }
+    gbc.Console.write(1, r.to_u8())
+    gbc.Console.write(2, (r >> 8).to_u8())
+}
+
+fn nest(n: u8, size: u64) -> u16 {
+    let items = Vec.filled<u8>(size, n)
+    if n == 0 { return 1 }
+    let child = nest(n - 1, size)
+    child + items[size - 1].to_u16()
+}
+
+fn run(mode: u8, n: u8) needs { gbc.Console } {
+    if mode == 0 {
+        vectors(n)
+    } else if mode == 1 {
+        boxes(n)
+    } else if mode == 2 {
+        let r = nest(n, 32)
+        gbc.Console.write(1, r.to_u8())
+        gbc.Console.write(2, (r >> 8).to_u8())
+    } else if mode == 3 {
+        let size = n.to_u64() * 256
+        let v = Vec.filled<u16>(size, 0)
+        gbc.Console.write(1, v[size - 1].to_u8())
+    } else if mode == 4 {
+        let size = n.to_u64() * 65536 + 2
+        let v = Vec.with_capacity<u8>(size)
+        v.push(12)
+        gbc.Console.write(1, v[0])
+    } else {
+        gbc.Console.write(1, nest(n, 512).to_u8())
+    }
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                run(gbc.Console.read(254), gbc.Console.read(0))
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}

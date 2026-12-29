@@ -8,15 +8,25 @@ from pathlib import Path
 
 from llvmlite import binding as llvm
 
-from . import CompileError
+from . import CompileError, floating, strings
 from .asm import Asm, Value, data_lines
 from .font import font_bytes
+from .heap import generate as generate_heap
+from .heap import heap_call
 from .ir import Layout, callee, display_name, entry_point, load_ir, reachable
 from .storage import Frame, allocate, memory_sections
 
 # A packed argument buffer is shared with the leaf routines in runtime.asm.
 # Check the actual LLVM types before binding a symbol from an extern service.
+SCENE_ABI = {
+    "gbc_blit": "void (i8, i8, i8, i8, i8, i16, ptr, i32)",
+    "gbc_lookup": "i8 (i16, ptr, i32)",
+    "gbc_window": "void (i8, i8, ptr, i32)",
+    "gbc_clear_sprites": "void ()",
+    "gbc_metasprite": "void (i8, i8, i8, ptr, i32)",
+}
 ABI = {
+    **SCENE_ABI,
     "gbc_present": "void ()",
     "gbc_screen_off": "void ()",
     "gbc_buttons": "i8 ()",
@@ -38,6 +48,17 @@ ABI = {
     "gbc_read": "i8 (i8)",
     "gbc_write": "void (i8, i8)",
 }
+RUNTIME_ABI = {
+    "__blood_cell_alloc": "ptr (i64, i64, ptr)",
+    "__blood_rt_trap": "void (i8, i64)",
+    "malloc": "ptr (i32)",
+    "calloc": "ptr (i32, i32)",
+    "free": "void (ptr)",
+    "memcmp": "i32 (ptr, ptr, i32)",
+    "bcmp": "i32 (ptr, ptr, i32)",
+    "__truncsfhf2": "i32 (float)",
+    "__truncdfhf2": "i32 (double)",
+}
 
 TRAPS = {
     "integer_overflow": 1,
@@ -45,6 +66,7 @@ TRAPS = {
     "bounds_check": 3,
     "assertion_failed": 4,
     "shift_out_of_bounds": 5,
+    "arena_out_of_memory": 7,
 }
 
 
@@ -78,15 +100,36 @@ class Lowering(Asm):
         self.banked = banked
         self.layout = layout
         self.frames = frames
+        self.recursive = any(f.group is not None for f in frames.values())
         self.literals = {}
+        self.scenes = False
+        self.strings = False
+        self.heap = False
+        self.floating = False
+        self.fma = False
         self.globals = {g.name: g for g in module.global_variables}
 
     def value(self, operand: llvm.ValueRef) -> Value:
         if operand in self.frame.slots:
             return self.frame.slots[operand]
         kind = operand.value_kind
+        if kind == llvm.ValueKind.constant_expr:
+            # Allocation sites in Blood's wasm32 ABI are opaque i32 tags.
+            match = re.fullmatch(r"ptr inttoptr \(i32 (-?\d+) to ptr\)", str(operand))
+            if match:
+                return Value(4, int(match[1]) & 0xFFFFFFFF)
+            cast = re.fullmatch(r"i(32|64) ptrtoint \(ptr @([.\w$]+) to i(?:32|64)\)", str(operand))
+            if cast and cast[2] in self.globals:
+                address = self.value(self.globals[cast[2]])
+                return Value(int(cast[1]) // 8, address.place, address=True)
+        if kind == llvm.ValueKind.constant_fp:
+            return floating.constant(self.layout.size(operand.type), operand.get_constant_value())
         if kind == llvm.ValueKind.constant_int:
             return Value(self.layout.size(operand.type), operand.get_constant_value())
+        if kind in (llvm.ValueKind.constant_vector, llvm.ValueKind.constant_data_vector):
+            from .vectors import literal
+
+            return literal(self.layout, operand)
         if kind in (
             llvm.ValueKind.constant_pointer_null,
             llvm.ValueKind.constant_aggregate_zero,
@@ -96,16 +139,46 @@ class Lowering(Asm):
             # Unspecified aggregate padding can be zero, like the payload of a
             # poison arm that was not selected.
             return Value(self.layout.size(operand.type), 0)
+        if kind == llvm.ValueKind.function and operand.name.startswith("qfnthunk_"):
+            # Specializations such as Vec.sort can still construct an unused
+            # comparator descriptor after Blood resolves all calls directly.
+            # Give each thunk a stable, distinct non-null identity in ROM0.
+            # callee() rejects any actual indirect invocation during traversal.
+            token = self.literals.setdefault(operand.name, (f"Thunk{len(self.literals)}", b"\0"))
+            return Value(4, token[0], address=True)
         if kind == llvm.ValueKind.global_variable:
             if operand.name not in self.literals:
-                data = literal_bytes(self.globals[operand.name])
+                data = (
+                    bytes(8)
+                    if operand.name == "__blood_buf_empty"
+                    else literal_bytes(self.globals[operand.name])
+                )
                 self.literals[operand.name] = (f"Literal{len(self.literals)}", data)
             return Value(4, self.literals[operand.name][0], address=True)
         raise CompileError(f"unsupported operand {str(operand).strip()[:200]}")
 
     def function(self, frame: Frame) -> None:
         self.frame = frame
+        self.local_literals = {}
         self.label(frame.label)
+        if self.recursive:
+            # SP starts at $E000. Every Blood function is entered by a call.
+            # Guard even non-recursive callees following a recursive descent.
+            self.emit("ld hl, sp + 0", "ld a, l", "cp 64", "jp c, RecOverflow")
+        if frame.local_bytes:
+            self.emit(f"ld bc, {frame.local_bytes}", "call RecReserve")
+            previous = 0
+            for slot, offset in frame.objects.items():
+                if offset != previous:
+                    self.emit(f"ld de, {offset - previous}", "add hl, de")
+                self.emit("ld a, l")
+                self.save(slot)
+                self.emit("ld a, h")
+                self.save(slot, 1)
+                self.emit("xor a")
+                self.save(slot, 2)
+                self.save(slot, 3)
+                previous = offset
         self.blocks = {block: f".b{i}" for i, block in enumerate(frame.fn.blocks)}
         self.phis = {
             block: [ins for ins in block.instructions if ins.opcode == "phi"]
@@ -151,11 +224,32 @@ class Lowering(Asm):
         op = ins.opcode
         args = list(ins.operands)
         out = self.frame.slots.get(ins)
+        if op in ("insertelement", "extractelement", "shufflevector"):
+            from .vectors import rearrange
+
+            rearrange(self, ins, out, args)
+            return
+        # A packed tuple is storage, not one wide integer or float. Never
+        # accidentally perform arithmetic across independent vector lanes.
+        if ins.type.is_vector and op not in (
+            "call",
+            "phi",
+            "extractvalue",
+            "bitcast",
+            "freeze",
+            "load",
+            "select",
+        ):
+            raise CompileError(f"unsupported vector operation {op}")
+        if op == "select" and args[0].type.is_vector:
+            raise CompileError("unsupported vector selection mask")
         if op == "call":
             self.call(ins, out, args[:-1])
         elif op == "ret":
             if args:
                 self.copy(self.frame.result, self.value(args[0]))
+            if self.frame.local_bytes:
+                self.emit(f"ld bc, {self.frame.local_bytes}", "call RecRelease")
             self.emit("ret")
         elif op == "br":
             if len(args) == 1:
@@ -181,7 +275,9 @@ class Lowering(Asm):
             self.label(end)
         elif op in ("load", "store", "getelementptr", "extractvalue", "insertvalue"):
             self.memory(ins, out, args)
-        elif op in ("trunc", "sext", "zext", "freeze", "bitcast"):
+        elif op in floating.OPS or op in floating.CONVERSIONS or op in ("fcmp", "fneg"):
+            floating.generate(self, op, out, [self.value(arg) for arg in args], str(ins))
+        elif op in ("trunc", "sext", "zext", "freeze", "bitcast", "inttoptr", "ptrtoint"):
             self.cast(ins, out, args[0])
         else:
             from .integer import operation
@@ -190,30 +286,90 @@ class Lowering(Asm):
 
     def call(self, ins, out, args):
         name = callee(ins)
+        if name.startswith("llvm.") and (
+            ins.type.is_vector or any(arg.type.is_vector for arg in args)
+        ):
+            raise CompileError(f"unsupported vector intrinsic {name}")
+        expected = ABI.get(name) or RUNTIME_ABI.get(name)
+        if expected:
+            actual = str(self.module.get_function(name).global_value_type)
+            if actual != expected:
+                raise CompileError(f"expected {name} with type {expected}, got {actual}")
         if name in self.frames:
             frame = self.frames[name]
+            nested = frame.group is not None and frame.group == self.frame.group
+            if nested and self.frame.size:
+                self.emit(
+                    f"ld bc, {self.frame.size}",
+                    "call RecReserve",
+                    f"ld de, w{self.frame.label}",
+                    "call Copy",
+                )
+            # All members of a cycle overlay one another. Stage the complete
+            # argument list before replacing any of the caller's slots.
+            offset = 0
             for arg, param in zip(args, frame.fn.arguments, strict=True):
-                self.copy(frame.slots[param], self.value(arg))
+                dest = frame.slots[param]
+                if nested:
+                    dest = Value(dest.size, f"wTransfer + {offset}")
+                    offset += dest.size
+                self.copy(dest, self.value(arg))
+            if nested and offset:
+                self.copy(
+                    Value(offset, f"w{frame.label} + {frame.result.size}"),
+                    Value(offset, "wTransfer"),
+                )
             if self.banked:
                 self.emit(f"ld bc, BANK({frame.label})", f"ld hl, {frame.label}", "call BankCall")
             else:
                 self.emit(f"call {frame.label}")
+            result = frame.result
+            if nested:
+                if out:
+                    result = Value(out.size, "wTransfer")
+                    self.copy(result, frame.result)
+                if self.frame.size:
+                    self.emit(
+                        f"ld bc, {self.frame.size}",
+                        "call RecRelease",
+                        f"ld hl, w{self.frame.label}",
+                        "call Copy",
+                    )
             if out:
-                self.copy(out, frame.result)
+                self.copy(out, result)
+        elif operation := strings.string_call(name):
+            self.heap = True
+            self.strings = True
+            strings.generate(self, operation, out, [self.value(arg) for arg in args])
+        elif operation := heap_call(name):
+            self.heap = True
+            generate_heap(self, operation, out, [self.value(arg) for arg in args])
         elif name in ABI:
+            self.scenes |= name in SCENE_ABI
             if name.startswith("gbc_save_") and not self.banked:
                 raise CompileError(f"{name} requires --mbc5 for battery-backed RAM")
-            actual = str(self.module.get_function(name).global_value_type)
-            if actual != ABI[name]:
-                raise CompileError(f"expected {name} with type {ABI[name]}, got {actual}")
             offset = 0
             for arg in args:
-                value = self.value(arg)
+                # A console leaf consumes its slice before changing banks.
+                # Place even large literal maps next to the caller. Escaping
+                # pointers still resolve through the resident literal table.
+                if self.banked and arg.value_kind == llvm.ValueKind.global_variable:
+                    if arg.name not in self.local_literals:
+                        label = f"{self.frame.label}_String{len(self.local_literals)}"
+                        self.local_literals[arg.name] = Value(4, label, address=True)
+                        self.frame.constants[label] = literal_bytes(self.globals[arg.name])
+                    value = self.local_literals[arg.name]
+                else:
+                    value = self.value(arg)
                 self.copy(Value(value.size, f"wArgs + {offset}"), value)
                 offset += value.size
             self.emit(f"call {name}")
             if out:
                 self.save(out)
+        elif name == "__blood_rt_trap":
+            # The generated recursive-enum disposal stack calls this on OOM.
+            code = self.value(args[0])
+            self.emit(f"ld a, {7 if code.place == 7 else 254}", "jp Trap")
         elif name.startswith("__blood_trap_") or name == "llvm.trap":
             trap = name.removeprefix("__blood_trap_").removesuffix("_id")
             self.emit(f"ld a, {TRAPS.get(trap, 254)}", "jp Trap")
@@ -221,6 +377,8 @@ class Lowering(Asm):
             ("llvm.lifetime.", "llvm.assume", "llvm.experimental.noalias.scope.decl")
         ):
             return
+        elif floating.supports(name):
+            floating.generate(self, name, out, [self.value(arg) for arg in args])
         elif name.startswith("llvm."):
             from .integer import intrinsic
 
@@ -355,6 +513,22 @@ def emit_program(module, functions, layout, banked) -> str:
         asm.label(label)
         asm.lines.extend(data_lines(data))
     runtime = Path(__file__).with_name("runtime.asm").read_text()
+    if asm.scenes:
+        runtime = (
+            "DEF SCENES EQU 1\n" + runtime + Path(__file__).with_name("scenes.asm").read_text()
+        )
+    if asm.floating:
+        runtime += Path(__file__).with_name("float.asm").read_text()
+    if asm.fma:
+        runtime += Path(__file__).with_name("fma.asm").read_text()
+    if asm.recursive or asm.heap:
+        runtime = "DEF DYNAMIC EQU 1\n" + runtime
+    if asm.recursive:
+        runtime += Path(__file__).with_name("recursion.asm").read_text()
+    if asm.heap:
+        runtime += Path(__file__).with_name("heap.asm").read_text()
+    if asm.strings:
+        runtime += Path(__file__).with_name("strings.asm").read_text()
     if banked:
         runtime = "DEF BANKED EQU 1\n" + runtime + Path(__file__).with_name("mbc5.asm").read_text()
-    return "\n".join([*memory_sections(frames), runtime, *asm.lines, ""])
+    return "\n".join([*memory_sections(frames, heap=asm.heap), runtime, *asm.lines, ""])

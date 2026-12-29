@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "paper",
+  "name": "Paper",
+  "colors": [
+    "FFFAD1",
+    "FFBC85",
+    "BD5760",
+    "322450"
+  ]
+}

@@ -4,9 +4,9 @@
 
 1. [The driver](../blood_gbc/driver.py) invokes the official [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) compiler. Every export receives a temporary workspace database to isolate it from other builds and editor checks. A standalone file is copied into a temporary package with the console SDK.
 2. Blood emits checked, specialized LLVM IR using `wasm32-unknown-unknown` for its little-endian 32-bit data layout. No WebAssembly code is generated or executed. [The IR loader](../blood_gbc/ir.py) verifies and links the LLVM shards with llvmlite, identifies the application function called by the host wrapper and traverses reachable functions. Scalar replacement, constant propagation, instruction combining, control-flow simplification and switch lowering run before instruction selection.
-3. [The allocator](../blood_gbc/storage.py) places locals, arguments, results and temporaries in fixed WRAM slots. Sibling calls can share memory. A live caller and its callees occupy disjoint ranges. Temporaries used only in one basic block can share slots after their final read. A phi node gets permanent storage. The [emitter](../blood_gbc/codegen.py) snapshots any incoming values that a parallel phi assignment would overwrite, including loop-carried swaps.
+3. [The allocator](../blood_gbc/storage.py) partitions the call graph into strongly connected components. Independent callees can share WRAM. A call within a recursive component spills the caller to a guarded stack. Temporaries used only in one basic block can share slots after their final read. A phi node gets permanent storage. The [emitter](../blood_gbc/codegen.py) snapshots any incoming values that a parallel phi assignment would overwrite, including loop-carried swaps.
 4. [Integer lowering](../blood_gbc/integer.py) emits native byte operations and carry chains for wider values. It includes signed and unsigned comparisons, shifts, rotates, bit counts, saturation and overflow checks. It emits multi-precision multiplication and restoring division helpers only for the widths and signedness used. Checked arithmetic preserves Blood's trap paths. `@overflow(wrap)` follows the frontend's wrapping semantics.
-5. The generated assembly incorporates [startup and hardware services](../blood_gbc/runtime.asm), the font, reachable functions, data and optional [MBC5 support](../blood_gbc/mbc5.asm). RGBASM assembles it, RGBLINK lays out the sections and RGBFIX writes the header. The driver validates the entry jump, boot logo, CGB flag, controller and size fields, header checksum and global checksum before publishing outputs.
+5. The generated assembly incorporates [startup and hardware services](../blood_gbc/runtime.asm), the font, reachable functions, data and optional [MBC5 support](../blood_gbc/mbc5.asm). Heap, string, recursive stack, floating-point, FMA and scene routines are included on demand. RGBASM assembles it, RGBLINK lays out the sections and RGBFIX writes the header. The driver validates the entry jump, boot logo, CGB flag, controller and size fields, header checksum and global checksum before publishing outputs.
 
 ### Inspect an export
 
@@ -30,7 +30,8 @@ A console call packs arguments into `wArgs` in declaration order. The service ro
 
 * Boolean and signed or unsigned 8-, 16-, 32- and 64-bit values are supported. Prefer bytes for frame-critical math. Wide division and multiplication take many CPU cycles on an 8-bit CPU.
 * Fixed arrays, structs, tuples, option values, slices and generic specializations work when their reachable operations lower to the supported IR. Automatic promotion of [read-only byte arrays](../blood_gbc/constants.py) requires a complete entry-block initializer and non-escaping uses by read-only console calls. Other arrays may consume WRAM.
-* The reachable call graph must be acyclic. The maximum static call depth is 96 functions for ROM-only and 32 for MBC5. A 256-byte stack budget leaves room for runtime helpers. Dynamic stack allocations, runtime floating-point math, indirect calls and services requiring Blood's host runtime are unsupported.
+* The maximum static call depth is 96 components for ROM-only and 32 for MBC5. Recursive programs check the CPU stack at each function entry. The heap and recursive frames also check one another's bounds. See [runtime behavior](runtime.md) for sizing and examples.
+* Variable-size LLVM stack allocations, indirect calls and dependencies on the host OS or task runtime are unsupported. Use a heap vector for variable-size storage.
 * The SDK uses a single display loop with interrupts disabled. It has no preemptive tasks, garbage collector or OS. This backend is pinned to the current Blood export conventions.
 
 | Address range | Use |
@@ -42,8 +43,8 @@ A console call packs arguments into `wArgs` in declaration order. The service ro
 | `$C000–$C09F` | Shadow object attribute memory for 40 sprites |
 | `$C0A0–$C0FF` | Status, trap, presentation counter, scrolling, call buffer and bank state |
 | `$C100–$C1FF` | Diagnostic page, read and written via the SDK |
-| `$C200–$C2FF` | Reserved for arithmetic scratch |
-| `$C300–$DEFF` | 7,168 bytes for compiled functions, including all live callers |
+| `$C200–$C2FF` | Integer, floating-point and string scratch |
+| `$C300–$DEFF` | 7,168 bytes shared by static frames, recursive argument transfer, the heap and recursive spills and locals |
 | `$DF00–$DFFF` | CPU stack, initially `SP = $E000` |
 | `$FF80` onward | DMA routine copied into high RAM at boot |
 
@@ -62,6 +63,8 @@ Use the generated `.sym` in a compatible emulator debugger. `.map` shows section
 | `$C0A0` | 0 during initialization, 1 while running, 2 after return, `$FF` on a trap |
 | `$C0A1` | Trap code |
 | `$C0A2–$C0A3` | Little-endian count of presentations, modulo 65,536. Includes the final presentation on return. |
+| `$C0C0–$C0C1` | First byte above the heap when heap allocation or recursion is enabled |
+| `$C0C2–$C0C3` | First occupied byte of the downward-growing recursive stack, initially `$DF00` |
 | `$C100–$C1FF` | User diagnostic bytes |
 
 A trap restores the font and displays `TRAP nn` in hexadecimal on a red screen. The CPU then stops.
@@ -74,6 +77,9 @@ A trap restores the font and displays `TRAP nn` in hexadecimal on a red screen. 
 | `04` | Failed assertion |
 | `05` | Shift count out of bounds |
 | `06` | Invalid console argument |
+| `07` | Allocation failed or a length exceeds the cartridge address space |
+| `08` | CPU or recursive local stack exhausted |
+| `09` | Heap release of an invalid or already freed block |
 | `FE` | Other frontend trap |
 | `FF` | Reached an LLVM unreachable instruction |
 
@@ -82,7 +88,11 @@ A trap restores the font and displays `TRAP nn` in hexadecimal on a red screen. 
 Run `make test-all` to require PyBoy, mGBA and Gambatte. For the extended arithmetic run use
 
 ```sh
-BLOOD_GBC_EXHAUSTIVE=1 BLOOD_GBC_SAMPLES=8192 make test-all
+BLOOD_GBC_EXHAUSTIVE=1 BLOOD_GBC_SAMPLES=8192 BLOOD_GBC_FLOAT_SAMPLES=8192 make test-all
 ```
 
 The exhaustive byte test runs all 65,279 pairs where the shared program can compute both signed and unsigned division. It omits the 256 zero divisors and the signed minimum divided by −1. Separate trap tests cover these cases. Larger widths use deterministic edge cases plus the requested number of seeded random samples. The test supplies operands through the diagnostic page. Only the cartridge computes the returned results.
+
+[Floating-point tests](../tests/test_floats.py) compare result bits against NumPy and `libm`, accepting any NaN encoding for an expected NaN. [Dynamic memory tests](../tests/test_dynamic.py) verify that drops and recursive returns restore both WRAM bounds. The [raw allocator fixture](../tests/fixtures/allocator/allocator.ll) exercises the runtime ABI directly, including invalid frees.
+
+To sweep all 65,536 half-precision encodings through arithmetic, comparisons and conversions, run `BLOOD_GBC_ALL_HALVES=1 .venv/bin/python -m pytest -q tests/test_floats.py -k half_precision`. The two operands use complementary bit patterns. This covers every encoding in each position, with one pairing per encoding.

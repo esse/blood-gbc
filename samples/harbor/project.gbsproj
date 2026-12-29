@@ -1,0 +1,8 @@
+{
+  "_resourceType": "project",
+  "name": "Kite Harbor",
+  "author": "Blood GBC",
+  "notes": "An original two-scene top-down import example. Talk to the keeper with A and walk east along the jetty.",
+  "_version": "4.2.0",
+  "_release": "10"
+}

@@ -9,6 +9,8 @@ from pathlib import Path
 from llvmlite import binding as llvm
 
 from . import CompileError
+from .heap import heap_call
+from .strings import string_call
 
 TARGET = "wasm32-unknown-unknown"
 
@@ -87,34 +89,41 @@ def reachable(module: llvm.ModuleRef, root: str) -> list[llvm.ValueRef]:
 
     done = set()
     order = []
-    active = []
     with passes, llvm.create_pass_builder(None, llvm.create_pipeline_tuning_options()) as builder:
 
         def visit(name: str) -> None:
-            if name in active:
-                chain = " -> ".join(map(display_name, active + [name]))
-                raise CompileError(f"recursion requires dynamic frames: {chain}")
             if name in done:
                 return
             fn = module.get_function(name)
             if fn.is_declaration:
                 raise CompileError(f"missing definition for {display_name(name)}")
             passes.run(fn, builder)
-            active.append(name)
+            done.add(name)
             for block in fn.blocks:
                 for ins in block.instructions:
                     if ins.opcode == "call":
                         target = callee(ins)
-                        if target.startswith("blood$std.rt."):
+                        if heap_call(target) or string_call(target):
+                            continue
+                        if target.startswith("blood$std.rt.") and not target.startswith(
+                            "blood$std.rt.mem_replace_"
+                        ):
                             raise CompileError(
                                 f"{display_name(name)} needs the host runtime "
-                                f"({display_name(target)}); use fixed-size data and gbc.Console"
+                                f"({display_name(target)}); use supported cartridge operations and gbc.Console"
                             )
-                        if target.startswith("blood$"):
+                        if target.startswith(
+                            (
+                                "blood$",
+                                "__blood_drop_",
+                                "__blood_clone_",
+                                "__blood_retain_",
+                                "__blood_buf_cow_",
+                                "__blood_dispose_cell_",
+                            )
+                        ):
                             visit(target)
-            active.pop()
             order.append(fn)
-            done.add(name)
 
         visit(root)
     module.verify()
@@ -178,16 +187,24 @@ class Layout:
             if typ.type_width != 1 and (typ.type_width % 8 or typ.type_width > 64):
                 raise CompileError(f"unsupported integer type {typ}")
             return (typ.type_width + 7) // 8
+        if typ.type_kind in (llvm.TypeKind.half, llvm.TypeKind.float, llvm.TypeKind.double):
+            return self.data.get_abi_size(typ)
         if typ.is_pointer:
             return 4
+        if typ.type_kind == llvm.TypeKind.vector:
+            element = next(iter(typ.elements))
+            size = self.size(element) * typ.element_count
+            if str(element) == "i1" or size != self.data.get_abi_size(typ):
+                raise CompileError(f"unsupported packed or padded vector {typ}")
+            return size
         if typ.is_struct or typ.is_array:
             return self.data.get_abi_size(typ)
-        raise CompileError(f"unsupported type {typ}; use integer or fixed-size data")
+        raise CompileError(f"unsupported type {typ}; use a scalar or fixed-size data")
 
     def index(self, typ: llvm.TypeRef, index: int) -> tuple[llvm.TypeRef, int]:
         if typ.is_struct:
             return list(typ.elements)[index], self.data.get_element_offset(typ, index)
-        if typ.is_array:
+        if typ.is_array or typ.type_kind == llvm.TypeKind.vector:
             item = next(iter(typ.elements))
             return item, index * self.data.get_abi_size(item)
         raise CompileError(f"cannot index into {typ}")
@@ -201,7 +218,7 @@ class Layout:
             fixed = index.value_kind == llvm.ValueKind.constant_int
             if i == 0:
                 scale = self.data.get_abi_size(typ)
-            elif typ.is_array:
+            elif typ.is_array or typ.type_kind == llvm.TypeKind.vector:
                 typ, scale = self.index(typ, 1)
             elif typ.is_struct and fixed:
                 typ, delta = self.index(typ, index.get_constant_value())

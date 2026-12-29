@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "sand",
+  "name": "Sand",
+  "colors": [
+    "FFF1BB",
+    "F8CA7B",
+    "E59163",
+    "69374D"
+  ]
+}

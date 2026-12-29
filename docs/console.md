@@ -44,9 +44,14 @@ The screen is 160×144 pixels, or 20×18 visible 8×8 tiles, over a 32×32 tile 
 | `cell(x, y, tile, attr)` | Write one tile ID and its attribute byte. Both coordinates are in 0–31. |
 | `text(x, y, attr, data)` | Write consecutive tile IDs with a common attribute. The whole row must fit. Use byte literals such as `b"SCORE"`. Font IDs 32–126 occupy bank 0 and lowercase maps to uppercase glyphs. |
 | `map(x, y, columns, pairs)` | Write a rectangle of interleaved tile ID and attribute bytes in row order. Every row must be complete and fit inside the map. |
+| `blit(x, y, columns, rows, stride, offset, pairs)` | Copy a rectangle from a larger source. Stride and offset count tile pairs. Both dimensions are 1–32, stride must cover the width, and destination coordinates wrap modulo 32. |
+| `lookup(index, data)` | Read a byte at a 16-bit index from a slice. Useful for ROM-resident collision maps. |
+| `window(top, attr, data)` | Put a full-width text window on the second map at tile row `top`. Supply exactly `20 * (18 - top)` tile IDs or an empty slice to hide it. Overlapping sprites are hidden while the window is open. |
 | `scroll(x, y)` | Set the viewport's pixel offset for the next presentation. Each axis wraps at 256 pixels. |
 | `sprite(id, x, y, tile, attr)` | Set one 8×8 sprite in the shadow table. IDs are 0–39. Coordinates are top-left pixels. The runtime applies the hardware offsets of 8 and 16. |
 | `hide(id)` | Hide one sprite on the next presentation. |
+| `metasprite(first, x, y, parts)` | Write consecutive sprites beginning at `first`. Each four-byte part is a relative X offset, relative Y offset, tile ID and attribute. Offsets use wrapping bytes. The last sprite must fit in slot 39. |
+| `clear_sprites()` | Hide every sprite in shadow OAM. Build the next frame with `sprite` or `metasprite` before calling `present`. |
 
 The low three attribute bits choose a palette. Bit 3 selects VRAM bank 1. Bits 5 and 6 mirror the tile horizontally and vertically. Bit 7 requests priority for a background tile or puts a sprite behind nonzero background pixels. Leave bit 4 clear. Hardware selects at most ten sprites per scanline. See [Pan Docs on tile attributes](https://gbdev.io/pandocs/Tile_Maps.html) and [object attributes](https://gbdev.io/pandocs/OAM.html).
 

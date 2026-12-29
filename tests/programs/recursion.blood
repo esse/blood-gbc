@@ -1,0 +1,62 @@
+namespace checks.recursion
+
+fn fibonacci(n: u8) -> u16 {
+    if n < 2 { n.to_u16() } else { fibonacci(n - 1) + fibonacci(n - 2) }
+}
+
+fn even(n: u8) -> bool { if n == 0 { true } else { odd(n - 1) } }
+fn odd(n: u8) -> bool { if n == 0 { false } else { even(n - 1) } }
+
+fn descend(n: u8, mut parent: [u8]) -> u16 {
+    let own: [u8; 3] = [n, 0, n]
+    if n == 0 {
+        parent[1] = 100
+        return 0
+    }
+    let child = descend(n - 1, mut own)
+    parent[1] = own[1] + 1
+    child + own[0].to_u16() + own[2].to_u16()
+}
+
+fn deep(n: u8) -> u8 {
+    if n == 0 { 0 } else { deep(n - 1) + 1 }
+}
+
+fn fill(n: u8, mut page: [u8]) {
+    let data: [u8; 512] = [0; 512]
+    if n > 0 { fill(n - 1, mut data) }
+    page[n.to_u64()] = data[n.to_u64()] + 1
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                let mode = gbc.Console.read(254)
+                let n = gbc.Console.read(0)
+                let values: [u8; 3] = [0; 3]
+                if mode == 0 {
+                    let result = fibonacci(n)
+                    gbc.Console.write(1, result.to_u8())
+                    gbc.Console.write(2, (result >> 8).to_u8())
+                    gbc.Console.write(3, if even(n) { 1 } else { 0 })
+                    let total = descend(n, mut values)
+                    gbc.Console.write(4, values[1])
+                    gbc.Console.write(5, total.to_u8())
+                    gbc.Console.write(6, (total >> 8).to_u8())
+                } else if mode == 1 {
+                    gbc.Console.write(1, deep(n))
+                } else {
+                    let page: [u8; 512] = [0; 512]
+                    fill(n, mut page)
+                    gbc.Console.write(1, page[n.to_u64()])
+                }
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}

@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 from . import CompileError
@@ -23,8 +24,12 @@ def main(argv=None) -> int:
         "-o", "--output", type=Path, help="defaults to the source with a .blood suffix"
     )
     art.add_argument("--check", action="store_true", help="check the output without changing it")
+    importer = sub.add_parser("import-gbs", help="convert a GB Studio project to editable Blood")
+    importer.add_argument("source", type=Path, help=".gbsproj file or its directory")
+    importer.add_argument("directory", type=Path, help="new Blood package directory")
+    importer.add_argument("--strict", action="store_true", help="reject imports with warnings")
     compile_cmd = sub.add_parser(
-        "build", help="build a package, workspace or standalone .blood file"
+        "build", help="build a package, workspace, .blood or .gbsproj file"
     )
     compile_cmd.add_argument("project", type=Path, help="directory or standalone source file")
     compile_cmd.add_argument("--entry", help="qualified Blood entry, defaults to the package entry")
@@ -37,6 +42,9 @@ def main(argv=None) -> int:
     compile_cmd.add_argument(
         "-o", "--output", type=Path, help="output .gbc (also writes .asm, .sym and .map)"
     )
+    compile_cmd.add_argument(
+        "--strict", action="store_true", help="reject GB Studio import warnings"
+    )
     compile_cmd.add_argument("--title", help="cartridge title, 1–15 ASCII characters")
     args = parser.parse_args(argv)
     try:
@@ -45,6 +53,16 @@ def main(argv=None) -> int:
             print(
                 f"Created {args.directory}. Edit main.blood and run blood-gbc build {args.directory}"
             )
+        elif args.command == "import-gbs":
+            from .gbs import import_project
+
+            report = import_project(args.source, args.directory, strict=args.strict)
+            for warning in report["warnings"]:
+                print(f"warning: {warning}", file=sys.stderr)
+            print(
+                f"Imported {len(report['scenes'])} scene(s) into {args.directory}. See import.json"
+            )
+            print(f"Build with blood-gbc build {args.directory} --mbc5")
         elif args.command == "art":
             from .art import generate
 
@@ -63,7 +81,21 @@ def main(argv=None) -> int:
             name = project.stem if project.is_file() else project.name
             out = args.output or Path("build") / (name + ".gbc")
             title = args.title if args.title is not None else out.stem.upper()[:15]
-            build(project, out, title, args.entry, from_ir=args.from_ir, banked=args.mbc5)
+            if project.suffix.lower() == ".gbsproj":
+                if args.entry or args.from_ir:
+                    raise CompileError("a .gbsproj uses its own start scene and entry point")
+                from .gbs import import_project
+
+                with tempfile.TemporaryDirectory(prefix="blood-gbs-") as tmp:
+                    imported = Path(tmp) / "game"
+                    report = import_project(project, imported, strict=args.strict)
+                    for warning in report["warnings"]:
+                        print(f"warning: {warning}", file=sys.stderr)
+                    build(imported, out, title, banked=args.mbc5)
+            else:
+                if args.strict:
+                    raise CompileError("--strict applies only to .gbsproj input")
+                build(project, out, title, args.entry, from_ir=args.from_ir, banked=args.mbc5)
             kind = "MBC5 + RAM + battery" if args.mbc5 else "ROM only"
             print(f"{out}  {out.stat().st_size // 1024} KiB  CGB  {kind}  {title}")
     except (CompileError, OSError, RuntimeError) as exc:

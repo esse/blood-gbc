@@ -24,6 +24,14 @@ pub extern service Console {
     fn text(x: u8, y: u8, attr: u8, data: [u8]) = "gbc_text"
     /// Interleaved (tile, attribute) pairs in row-major order.
     fn map(x: u8, y: u8, columns: u8, pairs: [u8]) = "gbc_map"
+    /// Stream a rectangular region. Offset and stride are in tiles, destination wraps at 32.
+    fn blit(x: u8, y: u8, columns: u8, rows: u8, stride: u8, offset: u16, pairs: [u8]) = "gbc_blit"
+    fn lookup(index: u16, data: [u8]) -> u8 = "gbc_lookup"
+    /// Display 20 characters per row from top to row 17, or hide with an empty slice.
+    fn window(top: u8, attr: u8, text: [u8]) = "gbc_window"
+    fn clear_sprites() = "gbc_clear_sprites"
+    /// Parts are (dx, dy, tile, attr) groups. Offsets wrap modulo 256.
+    fn metasprite(first: u8, x: u8, y: u8, parts: [u8]) = "gbc_metasprite"
     fn sprite(id: u8, x: u8, y: u8, tile: u8, attr: u8) = "gbc_sprite"
     fn hide(id: u8) = "gbc_hide"
     /// Hardware sound effects. Length is 1..64 ticks at 256 Hz, volume 0..15.

@@ -1,0 +1,94 @@
+{
+  "_resourceType": "sprite",
+  "id": "keeper",
+  "name": "Keeper",
+  "symbol": "sprite_keeper",
+  "states": [
+    {
+      "id": "keeper_state",
+      "name": "",
+      "animationType": "fixed",
+      "flipLeft": true,
+      "animations": [
+        {
+          "id": "a135",
+          "frames": [
+            {
+              "id": "frame136",
+              "tiles": [
+                {
+                  "id": "part137",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 0,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 1,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part138",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 8,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 1,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "a139",
+          "frames": []
+        },
+        {
+          "id": "a140",
+          "frames": []
+        },
+        {
+          "id": "a141",
+          "frames": []
+        },
+        {
+          "id": "a142",
+          "frames": []
+        },
+        {
+          "id": "a143",
+          "frames": []
+        },
+        {
+          "id": "a144",
+          "frames": []
+        },
+        {
+          "id": "a145",
+          "frames": []
+        }
+      ]
+    }
+  ],
+  "numTiles": 2,
+  "canvasOriginX": 0,
+  "canvasOriginY": 0,
+  "canvasWidth": 16,
+  "canvasHeight": 16,
+  "boundsX": 0,
+  "boundsY": -8,
+  "boundsWidth": 16,
+  "boundsHeight": 16,
+  "animSpeed": 8,
+  "filename": "keeper.png",
+  "width": 16,
+  "height": 16,
+  "checksum": ""
+}

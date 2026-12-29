@@ -31,7 +31,7 @@ class Value:
         if isinstance(self.place, int):
             return str((self.place >> (8 * index)) & 255)
         if self.address:
-            return (f"LOW({self.place})", f"HIGH({self.place})", "0", "0")[index]
+            return (f"LOW({self.place})", f"HIGH({self.place})")[index] if index < 2 else "0"
         return f"[{self.place} + {index}]" if index else f"[{self.place}]"
 
 

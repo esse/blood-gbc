@@ -1,0 +1,425 @@
+"""Translate a bounded set of GB Studio events to checked Blood statements."""
+
+from __future__ import annotations
+
+import math
+import re
+import textwrap
+
+from .. import CompileError
+from .project import direction, number, objects
+
+COMPARE = {"eq": "==", "ne": "!=", "lt": "<", "gt": ">", "lte": "<=", "gte": ">="}
+ARITHMETIC = {"add": "+", "sub": "-", "mul": "*", "band": "&", "bor": "|", "bxor": "^"}
+FIELD = "\x80" * 6  # A signed 16-bit decimal value needs at most six columns.
+BUTTONS = ("right", "left", "up", "down", "a", "b", "select", "start")
+
+
+def wrap(line: str):
+    """Word-wrap at 18 columns without ever splitting a numeric field."""
+    for part in textwrap.wrap(line, width=18, break_long_words=False, break_on_hyphens=False) or [
+        ""
+    ]:
+        row = ""
+        for token in re.findall(FIELD + "|.", part):
+            if len(row) + len(token) > 18:
+                yield row
+                row = ""
+            row += token
+        yield row
+
+
+def literal(text):
+    # Keep dialogue editable without interpolating control bytes or Blood syntax.
+    return (
+        'b"'
+        + "".join(c if c.isalnum() or c in " .,?!'|+-" else f"\\x{ord(c):02x}" for c in text)
+        + '"'
+    )
+
+
+def scalar(value):
+    if isinstance(value, dict) and value.get("type") == "number":
+        return value.get("value")
+    return value
+
+
+class Unsupported(Exception):
+    """Report one unrepresentable command without executing any of its children."""
+
+
+def buttons(args):
+    keys = args.get("input", ["a", "b"])
+    if isinstance(keys, str):
+        keys = [keys]
+    if not isinstance(keys, list) or not keys or any(key not in BUTTONS for key in keys):
+        raise Unsupported(f"unknown button list {keys!r}")
+    return " | ".join(f"gbc.{key.upper()}" for key in keys)
+
+
+class Events:
+    def __init__(self, project, scene, ui):
+        self.project = project
+        self.scene = scene
+        self.ui = ui
+        self.functions = []
+        self.custom = []
+        self.owner = ""
+        self.count = 0
+        self.pages = 0
+
+    def warn(self, text):
+        self.project.warn(f"{self.scene['label']}, {self.owner}: {text}")
+
+    def variable(self, key):
+        if not isinstance(key, (int, str)) or not str(key) or key == "LAST_VARIABLE":
+            raise Unsupported(f"unknown variable {key!r}")
+        key = str(key)
+        if re.fullmatch("[0-9]+", key):
+            key = key.lstrip("0") or "0"
+        if re.fullmatch("L[0-9]+", key):
+            key = self.owner + ":" + key
+        index = self.project.variables.setdefault(key, len(self.project.variables))
+        if index >= 512:
+            raise CompileError("too many event variables for WRAM (maximum 512)")
+        return f"g.vars[{index}]"
+
+    def expr(self, value, depth=0):
+        """Generate an i16 expression, restricting operators to a fixed vocabulary."""
+        if depth > 16:
+            raise Unsupported("expression nesting exceeds 16 levels")
+        value = scalar(value)
+        if isinstance(value, bool):
+            return "1i16" if value else "0i16"
+        if isinstance(value, dict):
+            kind = value.get("type")
+            if kind == "variable":
+                return self.variable(value.get("value"))
+            if kind in ("true", "false"):
+                return "1i16" if kind == "true" else "0i16"
+            if kind in COMPARE or kind in ARITHMETIC or kind in ("and", "or"):
+                a = self.expr(value.get("valueA"), depth + 1)
+                b = self.expr(value.get("valueB"), depth + 1)
+                if kind in ARITHMETIC:
+                    return f"({a} {ARITHMETIC[kind]} {b})"
+                if kind in COMPARE:
+                    test = f"{a} {COMPARE[kind]} {b}"
+                else:
+                    op = "&&" if kind == "and" else "||"
+                    test = f"{a} != 0 {op} {b} != 0"
+                return f"(if {test} {{ 1i16 }} else {{ 0i16 }})"
+            if kind == "not":
+                a = self.expr(value.get("value") or value.get("valueA"), depth + 1)
+                return f"(if {a} == 0 {{ 1i16 }} else {{ 0i16 }})"
+            raise Unsupported(f"script expression {kind!r}")
+        return f"{number(value, 'event value', 32767, -32768)}i16"
+
+    def condition(self, command, args):
+        if command == "EVENT_IF":
+            return f"{self.expr(args.get('condition'))} != 0"
+        if command == "EVENT_IF_INPUT":
+            return f"gbc.Console.buttons() & ({buttons(args)}) != 0"
+        if command == "EVENT_IF_COLOR_SUPPORTED":
+            return "true"
+        if command == "EVENT_IF_CURRENT_SCENE_IS":
+            return f"g.scene == {self.project.scene_index(args.get('sceneId'))}"
+        if command == "EVENT_IF_FLAGS_COMPARE":
+            flag = number(args.get("flag", 0), "flag", 15)
+            return f"{self.variable(args.get('variable'))}.to_u16() & {1 << flag} != 0"
+        if command in ("EVENT_IF_ACTOR_DIRECTION", "EVENT_IF_ACTOR_AT_POSITION"):
+            i = self.actor_index(args.get("actorId"))
+            if command == "EVENT_IF_ACTOR_DIRECTION":
+                ref = "g.facing" if i is None else f"g.actor_dir[{i}]"
+                return f"{ref} == {direction(args.get('direction', 'down'))}"
+            tests = []
+            for axis in ("x", "y"):
+                ref = f"g.{axis}" if i is None else f"g.actor_{axis}[{i}]"
+                scale = " * 8" if args.get("units") == "pixels" else ""
+                tests.append(f"{ref}.to_i16(){scale} == {self.expr(args.get(axis, 0))}")
+            return " && ".join(tests)
+        if command in ("EVENT_IF_TRUE", "EVENT_IF_FALSE"):
+            test = "!=" if command == "EVENT_IF_TRUE" else "=="
+            return f"{self.variable(args.get('variable'))} {test} 0"
+        op = args.get("operator", "==")
+        if op not in COMPARE.values():
+            raise Unsupported(f"comparison operator {op!r}")
+        if command == "EVENT_IF_VALUE":
+            return (
+                f"{self.variable(args.get('variable'))} {op} {self.expr(args.get('comparator', 0))}"
+            )
+        if command in ("EVENT_IF_COMPARE", "EVENT_IF_VALUE_COMPARE"):
+            return f"{self.variable(args.get('vectorX'))} {op} {self.variable(args.get('vectorY'))}"
+        raise Unsupported(command)
+
+    def dialogue(self, args):
+        source = args.get("text", "")
+        pages = [source] if isinstance(source, str) else source
+        if not isinstance(pages, list) or not all(isinstance(s, str) for s in pages):
+            raise CompileError("expected plain text or an array of dialogue pages")
+        if args.get("avatarId"):
+            self.warn("EVENT_TEXT avatar omitted")
+        if args.get("closeWhen", "key") != "key":
+            self.warn("EVENT_TEXT uses button advance")
+        close = args.get("closeButton", "a")
+        if close not in ("a", "b", "any"):
+            self.warn("EVENT_TEXT uses A to advance")
+        button = {"b": "gbc.B", "any": "255"}.get(close, "gbc.A")
+        lines = []
+        for page in pages:
+            if re.search(r"[^\x20-\x7e\n\r\t]", page):
+                self.warn("EVENT_TEXT contains non-ASCII characters, replaced by '?'")
+            page = re.sub(r"[^\x20-\x7e\n\r\t]", "?", page)
+            token = re.compile(r"\$([LT]?[0-9]+)\$")
+            if re.search(r"![A-Z][^!]*!|\$[A-Za-z0-9]+\$", token.sub("", page)):
+                self.warn("EVENT_TEXT contains unsupported formatting or variable codes")
+                page = re.sub(r"![A-Z][^!]*!", "", page)
+            values = iter([self.variable(key) for key in token.findall(page)])
+            page = token.sub(FIELD, page)
+            wrapped = []
+            for line in page.replace("\r", "").split("\n"):
+                wrapped.extend(wrap(line))
+            for i in range(0, len(wrapped), 3):
+                rows = (wrapped[i : i + 3] + ["", "", ""])[:3]
+                border = "+------------------+"
+                text = border + "".join(f"|{row:<18}|" for row in rows) + border
+                fields = [(m.start(), next(values)) for m in re.finditer(FIELD, text)]
+                data = literal(text.replace(FIELD, " " * len(FIELD)))
+                if fields:
+                    name = f"page_{self.pages}"
+                    self.pages += 1
+                    lines.append(f"let {name}: [u8; 100] = {data}")
+                    # The formatter closes up unused spaces to the right of a
+                    # number. Render right to left to preserve other offsets.
+                    for offset, value in reversed(fields):
+                        lines.append(f"game.field(mut {name}, {offset}, {value})")
+                    data = name
+                lines.extend(
+                    [
+                        f"gbc.Console.window(13, {self.ui}, {data})",
+                        f"game.wait_text({button})",
+                    ]
+                )
+        return lines
+
+    def menu(self, cmd, args):
+        dest = self.variable(args.get("variable"))
+        if cmd == "EVENT_CHOICE":
+            choices = [args.get("trueText") or "Yes", args.get("falseText") or "No"]
+            cancel_last = cancel_b = True
+        else:
+            count = number(args.get("items", 2), "menu item count", 8, 2)
+            choices = [args.get(f"option{i}") or f"Item {i}" for i in range(1, count + 1)]
+            cancel_last = bool(args.get("cancelOnLastOption"))
+            cancel_b = bool(args.get("cancelOnB", True))
+            if args.get("layout", "dialogue") != "dialogue":
+                self.warn("EVENT_MENU uses a single column of choices")
+        border = "+------------------+"
+        rows = [border]
+        for choice in choices:
+            if not isinstance(choice, str):
+                raise Unsupported("expected a text label")
+            if len(choice) > 16 or re.search(r"[^\x20-\x7e]|\$[\w]+\$|![A-Z][^!]*!", choice):
+                self.warn(f"{cmd} labels use up to 16 plain ASCII characters")
+            label = re.sub(r"[^\x20-\x7e]", "?", choice)[:16]
+            rows.append(f"|  {label:<16}|")
+        page = "".join([*rows, border])
+        name = f"page_{self.pages}"
+        self.pages += 1
+        flags = f"{str(cancel_b).lower()}, {str(cancel_last).lower()}"
+        return [
+            f"let {name}: [u8; {len(page)}] = {literal(page)}",
+            f"{dest} = game.choose(mut {name}, {len(choices)}, {self.ui}, {flags})",
+        ]
+
+    def actor_index(self, key):
+        if key in (None, "$self$"):
+            key = self.owner
+        if key in ("player", "$player$") or key == self.scene["id"]:
+            return None
+        for index, actor in enumerate(self.scene["actors"]):
+            if key == actor["id"]:
+                return index
+        raise Unsupported(f"actor {key!r} is not in this scene")
+
+    def command(self, cmd, args, children, depth):
+        if cmd == "EVENT_COMMENT":
+            return []
+        if cmd in ("EVENT_END", "EVENT_STOP"):
+            return ["return"]
+        if cmd == "EVENT_GROUP":
+            return self.block(children.get("true", []), depth + 1)
+        if cmd == "EVENT_TEXT":
+            return self.dialogue(args)
+        if cmd in ("EVENT_MENU", "EVENT_CHOICE"):
+            return self.menu(cmd, args)
+        if cmd == "EVENT_AWAIT_INPUT":
+            return [f"game.await_input({buttons(args)})"]
+        if cmd == "EVENT_SWITCH_SCENE":
+            index = self.project.scene_index(args.get("sceneId"))
+            result = [
+                f"g.scene = {index}",
+                f"g.x = ({self.expr(args.get('x', 0))}).to_u8()",
+                f"g.y = ({self.expr(args.get('y', 0))}).to_u8()",
+            ]
+            if args.get("direction"):
+                result.append(f"g.facing = {direction(args['direction'])}")
+            return result + ["g.next = true", "return"]
+        if cmd == "EVENT_WAIT":
+            frames = args.get("units") == "frames"
+            count = scalar(args.get("frames", 1) if frames else args.get("time", 0.5))
+            if (
+                type(count) not in (float, int)
+                or not math.isfinite(count)
+                or not 0 <= count <= (65535 if frames else 1092)
+            ):
+                raise Unsupported("EVENT_WAIT requires a constant duration")
+            return [f"game.pause({round(count * (1 if frames else 60))})"]
+        if cmd.startswith("EVENT_IF"):
+            test = self.condition(cmd, args)
+            yes = self.block(children.get("true", []), depth + 1)
+            no = (
+                []
+                if args.get("__disableElse")
+                else self.block(children.get("false", []), depth + 1)
+            )
+            lines = [f"if {test} {{", *["    " + line for line in yes]]
+            if no:
+                lines += ["} else {", *["    " + line for line in no]]
+            return [*lines, "}"]
+        if cmd == "EVENT_SWITCH":
+            var = self.variable(args.get("variable"))
+            count = number(args.get("choices", 2), "switch cases", 16, 1)
+            lines = []
+            for i in range(count):
+                value = self.expr(args.get(f"value{i}", i + 1))
+                lines.append(("} else " if i else "") + f"if {var} == {value} {{")
+                branch = self.block(children.get(f"true{i}", []), depth + 1)
+                lines.extend("    " + line for line in branch)
+            if not args.get("__disableElse") and children.get("false"):
+                lines.append("} else {")
+                lines.extend("    " + line for line in self.block(children["false"], depth + 1))
+            return [*lines, "}"]
+        if cmd in ("EVENT_SET_FLAGS", "EVENT_ADD_FLAGS", "EVENT_CLEAR_FLAGS"):
+            var = self.variable(args.get("variable"))
+            mask = sum(1 << i for i in range(16) if args.get(f"flag{i + 1}"))
+            if cmd == "EVENT_SET_FLAGS":
+                return [f"{var} = {mask}u16.to_i16()"]
+            op = "|" if cmd == "EVENT_ADD_FLAGS" else "&"
+            if op == "&":
+                mask ^= 65535
+            return [f"{var} = ({var}.to_u16() {op} {mask}u16).to_i16()"]
+        if cmd == "EVENT_VARIABLE_MATH":
+            lhs = self.variable(args.get("vectorX"))
+            other, op = args.get("other"), args.get("operation", "set")
+            if args.get("clamp") or other == "rnd":
+                raise Unsupported("clamped or random variable math")
+            if other == "var":
+                rhs = self.variable(args.get("vectorY"))
+            elif other in ("true", "false"):
+                rhs = self.expr(other == "true")
+            else:
+                rhs = self.expr(args.get("value", 0))
+            if op == "set":
+                return [f"{lhs} = {rhs}"]
+            operators = {"add": "+", "sub": "-", "mul": "*", "div": "/", "mod": "%"}
+            if op not in operators:
+                raise Unsupported(f"unknown operator {op!r}")
+            update = f"{lhs} = {lhs} {operators[op]} {rhs}"
+            if op in ("div", "mod"):
+                return [f"if {rhs} != 0 {{ {update} }}"]
+            return [update]
+        if cmd in (
+            "EVENT_SET_TRUE",
+            "EVENT_SET_FALSE",
+            "EVENT_SET_VALUE",
+            "EVENT_INC_VALUE",
+            "EVENT_DEC_VALUE",
+        ):
+            variable = self.variable(args.get("variable"))
+            if cmd == "EVENT_SET_VALUE":
+                return [f"{variable} = {self.expr(args.get('value', 0))}"]
+            change = {
+                "EVENT_SET_TRUE": "= 1",
+                "EVENT_SET_FALSE": "= 0",
+                "EVENT_INC_VALUE": "+= 1",
+                "EVENT_DEC_VALUE": "-= 1",
+            }
+            return [f"{variable} {change[cmd]}"]
+        if cmd in (
+            "EVENT_ACTOR_HIDE",
+            "EVENT_ACTOR_SHOW",
+            "EVENT_ACTOR_SET_DIRECTION",
+            "EVENT_ACTOR_SET_POSITION",
+        ):
+            i = self.actor_index(args.get("actorId"))
+            if cmd in ("EVENT_ACTOR_HIDE", "EVENT_ACTOR_SHOW"):
+                ref = "g.player_visible" if i is None else f"g.visible[{i}]"
+                return [
+                    f"{ref} = {'true' if cmd.endswith('SHOW') else 'false'}",
+                    "game.idle(mut g)",
+                ]
+            if cmd == "EVENT_ACTOR_SET_DIRECTION":
+                ref = "g.facing" if i is None else f"g.actor_dir[{i}]"
+                return [f"{ref} = {direction(args.get('direction', 'down'))}", "game.idle(mut g)"]
+            if args.get("units") == "pixels":
+                raise Unsupported("EVENT_ACTOR_SET_POSITION in pixel units")
+            result = []
+            for axis in ("x", "y"):
+                ref = f"g.{axis}" if i is None else f"g.actor_{axis}[{i}]"
+                result.append(f"{ref} = ({self.expr(args.get(axis, 0))}).to_u8()")
+            return [*result, "game.place(mut g)" if i is None else "game.idle(mut g)"]
+        if cmd == "EVENT_CALL_CUSTOM_EVENT":
+            key = args.get("customEventId")
+            custom = self.project.asset("script", key)
+            if key in self.custom or custom.get("variables") or custom.get("actors"):
+                raise Unsupported(f"recursive or parameterized custom event {key!r}")
+            self.custom.append(key)
+            try:
+                return self.block(custom.get("script", []), depth + 1)
+            finally:
+                self.custom.pop()
+        raise Unsupported(cmd)
+
+    def block(self, events, depth=0):
+        if depth > 24:
+            raise CompileError("event nesting exceeds 24 levels")
+        body = []
+        for event in objects(events, "script"):
+            cmd = event.get("command")
+            args, children = event.get("args", {}), event.get("children", {})
+            if (
+                not isinstance(cmd, str)
+                or not isinstance(args, dict)
+                or not isinstance(children, dict)
+            ):
+                raise CompileError("invalid event command, args or children")
+            if args.get("__comment") or event.get("__comment"):
+                continue
+            self.count += 1
+            if self.count > 16384:
+                raise CompileError("expanded event count exceeds 16,384 in one scene")
+            try:
+                body.extend(self.command(cmd, args, children, depth))
+            except Unsupported as exc:
+                self.warn(f"skipped {cmd} ({exc})" if str(exc) != cmd else f"skipped {cmd}")
+            if body and body[-1] == "return":
+                break
+        return body
+
+    def script(self, obj, key="script"):
+        self.owner = obj["id"]
+        body = self.block(obj.get(key, []))
+        if not body:
+            return []
+        name = f"event_{len(self.functions)}"
+        self.functions.append(
+            "\n".join(
+                [
+                    "@overflow(wrap)",
+                    f"fn {name}(mut g: game.World) needs {{ gbc.Console }} {{",
+                    *["    " + line for line in body],
+                    "}",
+                ]
+            )
+        )
+        return [f"{name}(mut g)", "if g.next { return }"]

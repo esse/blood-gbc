@@ -1,0 +1,31 @@
+{
+  "_resourceType": "scene",
+  "_index": 1,
+  "id": "isle",
+  "type": "TOPDOWN",
+  "name": "Gull Island",
+  "symbol": "scene_isle",
+  "x": 440,
+  "y": 60,
+  "width": 20,
+  "height": 18,
+  "backgroundId": "bg_isle",
+  "tilesetId": "",
+  "colorModeOverride": "none",
+  "paletteIds": [],
+  "spritePaletteIds": [],
+  "autoFadeSpeed": 1,
+  "script": [
+    {
+      "id": "e155",
+      "command": "EVENT_TEXT",
+      "args": {
+        "text": "Gull Island\nLast stop!"
+      }
+    }
+  ],
+  "playerHit1Script": [],
+  "playerHit2Script": [],
+  "playerHit3Script": [],
+  "collisions": "0f7d+002+0f6+002+0fa+002+0f6+002+0f8+00e+0f6+00e+0f8+00a+0fa+00a+0f8+002+0f2+006+0f2+002+0f6+002+0f2+00!0f!002+0f!00!0f2+002+0fb+004+0f10+004+0f11+002+0f11+004+0f8+"
+}

@@ -3,7 +3,7 @@ VENV ?= .venv
 PY := $(VENV)/bin/python
 GBC := $(VENV)/bin/blood-gbc
 
-.PHONY: setup examples hello glow counter test test-all lint art
+.PHONY: setup examples hello glow counter orbits harbor test test-all lint art
 
 setup:
 	$(PYTHON) tools/bootstrap.py
@@ -16,7 +16,7 @@ setup:
 	fi
 	$(GBC) doctor
 
-examples: hello glow counter
+examples: hello glow counter orbits harbor
 
 hello:
 	$(GBC) build examples/hello -o build/hello.gbc --title "HELLO BLOOD"
@@ -27,13 +27,23 @@ glow:
 counter:
 	$(GBC) build examples/counter --mbc5 -o build/counter.gbc --title COUNTER
 
+orbits:
+	$(GBC) build examples/orbits -o build/orbits.gbc --title "ORBIT DESK"
+
+harbor:
+	$(GBC) build samples/harbor/project.gbsproj --mbc5 --strict -o build/harbor.gbc --title "KITE HARBOR"
+
 art:
 	$(GBC) art examples/glow/art.tiles --namespace glow.art
+	$(GBC) art examples/orbits/objects.tiles --namespace orbits.objects
+	$(GBC) art examples/orbits/sky.png --namespace orbits.sky
 
 lint:
 	$(PY) -m ruff check blood_gbc tests tools
 	$(PY) -m ruff format --check blood_gbc tests tools
 	$(GBC) art examples/glow/art.tiles --namespace glow.art --check
+	$(GBC) art examples/orbits/objects.tiles --namespace orbits.objects --check
+	$(GBC) art examples/orbits/sky.png --namespace orbits.sky --check
 
 test:
 	$(PY) -m pytest -q

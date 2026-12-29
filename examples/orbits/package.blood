@@ -1,0 +1,5 @@
+Package {
+    name: "orbits"
+    entry: "orbits.main"
+    deps: [Dep { name: "gbc", allow_ffi: true }]
+}

@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "meadow",
+  "name": "Meadow",
+  "colors": [
+    "FFF8C8",
+    "9ADF80",
+    "40B880",
+    "224960"
+  ]
+}

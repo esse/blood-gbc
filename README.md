@@ -4,11 +4,11 @@
 
 `blood-gbc` compiles [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) programs into **native Game Boy Color cartridges**. Write game logic in Blood, draw tiles and sprites, read the joypad, play sound effects and save to battery-backed RAM. The build produces a playable `.gbc`, self-contained RGBDS assembly, a linker map and debugger symbols.
 
-This is an out-of-tree backend. Blood handles parsing, type checking and specialization. The backend lowers its checked LLVM IR to SM83 instructions and [RGBDS](https://rgbds.gbdev.io/) assembles and links the ROM. No WebAssembly interpreter runs on the console. The workflow is code-first and does not import GB Studio projects.
+This is an out-of-tree backend. Blood handles parsing, type checking and specialization. The backend lowers its checked LLVM IR to SM83 instructions and [RGBDS](https://rgbds.gbdev.io/) assembles and links the ROM. Start with a Blood package or [import a GB Studio project](docs/gb-studio.md) into editable Blood source.
 
-## Play the sample
+## Play the samples
 
-<img src="docs/wisp-lake.png" width="320" height="288" alt="Wisp Lake in PyBoy. A moth, lily pads and three lanterns surround a shrine.">
+<img src="docs/wisp-lake.png" width="280" height="252" alt="Wisp Lake. A moth, lily pads and three lanterns surround a shrine."> <img src="docs/orbit-desk.png" width="280" height="252" alt="Orbit Desk. Three bodies orbit a bright sun."> <img src="docs/kite-harbor.png" width="280" height="252" alt="Kite Harbor. A path through a seaside village leads to a ferry.">
 
 [Wisp Lake](examples/glow/main.blood) is a three-stage sliding puzzle. Tap the D-pad to glide until the next lily pad or bank. Fly over the three gold lanterns, then enter the shrine at the top. **B** resets the lake. **A** advances or replays. **Start** on the final clear screen ends the game.
 
@@ -27,6 +27,8 @@ On Ubuntu 24.04 the build prerequisites are `python3-venv build-essential bison 
 | `make hello` | `build/hello.gbc` | [Two lines of text](examples/hello/main.blood) using a custom color palette |
 | `make glow` | `build/glow.gbc` | Animated sprites, tiles in both VRAM banks, sound, collision and input |
 | `make counter` | `build/counter.gbc` | [MBC5 save example](examples/counter/main.blood). The number increments each time the emulator saves and reopens the cartridge. |
+| `make orbits` | `build/orbits.gbc` | [Orbit Desk](examples/orbits/main.blood) uses a heap vector, recursion and floating-point math. **A** pauses, **B** reverses, **Left/Right** change speed and **Start** exits. |
+| `make harbor` | `build/harbor.gbc` | [Kite Harbor](samples/harbor/project.gbsproj) imports two GB Studio scenes. Walk right, talk to the keeper with **A**, press **A** again and head east to the ferry. |
 
 ## Start a game
 
@@ -67,9 +69,28 @@ To [import a PNG background](docs/console.md#importing-a-png-background), run `b
 
 The default target is 32 KiB ROM-only. `--mbc5` enables automatic function banking and 32 KiB of battery-backed RAM. Both produce **CGB-only** cartridges. Keep the four files with the same basename together for debugging. Use `BLOOD`, `RGBASM`, `RGBLINK` and `RGBFIX` to override individual tool paths.
 
+## Import a GB Studio project
+
+Keep the project file next to its assets. Build it directly or generate a new directory of Blood files to edit.
+
+```sh
+blood-gbc build samples/harbor/project.gbsproj --mbc5 --strict -o build/harbor.gbc
+blood-gbc import-gbs samples/harbor my-harbor --strict
+blood-gbc build my-harbor --mbc5 -o build/my-harbor.gbc
+pyboy build/my-harbor.gbc
+```
+
+The [import guide](docs/gb-studio.md) covers GB Studio 3 embedded projects and 4 split resources. The importer supports top-down movement, scrolling maps, directional walls, sprites, actor interactions, triggers, dialogue, menus, variables and a subset of script events. Inspect `import.json` for the conversion report. Use `--strict` to stop on warnings. Other scene engines, plugins and audio tracks require manual work.
+
 ## Scope
 
-The backend supports integer and Boolean game logic, fixed-size data, slices, structs, direct function calls, conditionals, loops and pattern matching that lower to supported IR. Generics are specialized by Blood. Use a parameterless `pub fn main()`. Keep game state bounded. The backend rejects recursive calls, indirect calls, runtime floating-point operations and dependencies on the host allocator, operating system or task runtime. Some standard library operations require those services.
+Use a parameterless `pub fn main()`. Integer and Boolean logic, arrays, slices, structs, generics, direct calls, conditionals, loops and pattern matching work when they lower to supported IR. The cartridge also runs these operations on the SM83.
+
+* [Heap allocation](tests/programs/heap.blood) for `Vec`, `Box`, [owned strings](tests/programs/strings.blood) and [recursive enums](tests/programs/owned.blood). Drops reclaim storage.
+* [Direct and mutual recursion](tests/programs/recursion.blood) with guarded stacks and addressable locals. Static frames, live allocations and recursive frames share 7 KiB of WRAM.
+* [Software floating point](tests/programs/floats.blood) for `f16`, `f32` and `f64` with arithmetic, comparisons, conversions, square root and [fused multiply-add](tests/programs/precision.blood). Blood's [single-precision trigonometry](tests/programs/angles.blood) also runs on the cartridge. For smooth animation, precompute expensive values during loading as Orbit Desk does.
+
+Indirect calls, arbitrary host services, operating-system I/O and the task runtime are unsupported. Some standard library operations still depend on those services. The [runtime guide](docs/runtime.md) explains memory budgets, numerical behavior and failure modes.
 
 * [Console guide](docs/console.md) covers the screen, input, sound, art format and saves.
 * [Backend notes](docs/backend.md) describe the IR contract, memory layout, banking, traps and debugging.
@@ -80,7 +101,7 @@ The backend supports integer and Boolean game logic, fixed-size data, slices, st
 ```sh
 make test
 make test-all
-BLOOD_GBC_SAMPLES=4096 make test-all
+BLOOD_GBC_EXHAUSTIVE=1 BLOOD_GBC_SAMPLES=8192 BLOOD_GBC_FLOAT_SAMPLES=8192 make test-all
 ```
 
 `make test` builds ROMs and runs headless [PyBoy](https://github.com/Baekalfen/PyBoy) tests. It includes [mGBA](https://mgba.io/) and [Gambatte](https://github.com/libretro/gambatte-libretro) checks when their libretro cores are available. `make test-all` requires all three emulators, checks Python formatting and verifies that the generated art matches its source. On Ubuntu install `libretro-mgba` and `libretro-gambatte`, or point `MGBA_CORE` and `GAMBATTE_CORE` at their shared libraries. No display server or external boot ROM is required.
@@ -97,4 +118,4 @@ On Ubuntu 24.04 with the shared library dependencies available, the cores can al
 make test-all
 ```
 
-The suite feeds operands to running cartridges, compares arithmetic with a Python reference, checks visible trap screens, captures audio samples, cold-boots a save three times and exercises nested calls across four distinct switchable ROM banks. The save tests also exchange a 32 KiB battery image between PyBoy and each libretro core. All three emulators solve the three lakes using button input. A separate video test compares every pixel across six input checkpoints on the native RGB555 grid. These are emulator checks. Physical cartridge behavior remains unverified.
+The suite feeds operands to running cartridges, compares results with Python, NumPy and the host math library, checks allocator reuse and visible trap screens, and captures audio samples. It exercises nested calls across four switchable banks and exchanges a 32 KiB battery image between PyBoy and each libretro core. All three emulators solve Wisp Lake, run Orbit Desk and play through the imported ferry trip. Video tests compare every pixel at fixed input checkpoints on the native RGB555 grid. Physical cartridge behavior remains unverified.

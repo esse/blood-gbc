@@ -1,0 +1,32 @@
+namespace checks.sort
+
+// Blood specializes Ord for u8. It still passes an unused comparator descriptor.
+@overflow(wrap)
+fn sort(n: u16) needs { gbc.Console } {
+    let v = Vec.with_capacity<u8>(n.to_u64())
+    for i in 0..n.to_u64() { v.push(i.to_u8() * 97 + 11) }
+    v.sort()
+    let h = 0u16
+    for i in 0..n.to_u64() {
+        let x = v[i]
+        h = h * 31 + x.to_u16()
+        if i < 240 { gbc.Console.write(8 + i.to_u8(), x) }
+    }
+    gbc.Console.write(2, h.to_u8())
+    gbc.Console.write(3, (h >> 8).to_u8())
+}
+
+pub fn main() {
+    provide { gbc.Console } {
+        gbc.Console.present()
+        gbc.Console.write(255, 2)
+        loop {
+            let state = gbc.Console.read(255)
+            if state == 3 { break }
+            if state == 1 {
+                sort(gbc.Console.read(0).to_u16() + (gbc.Console.read(1).to_u16() << 8))
+                gbc.Console.write(255, 2)
+            }
+        }
+    }
+}

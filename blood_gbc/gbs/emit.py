@@ -1,0 +1,363 @@
+"""Emit an editable Blood program. No source event names or code are evaluated."""
+
+from __future__ import annotations
+
+from .. import CompileError
+from ..art import byte_literal
+from ..driver import PACKAGE
+from .events import Events
+from .graphics import Graphics
+from .project import direction, number
+
+# name, parameter list, return type
+DISPATCH = [
+    ("setup", "mut g: World", ""),
+    ("start", "mut g: World", ""),
+    ("scene_draw", "mut g: World, cx: u16, cy: u16, x: u8, y: u8, walking: bool", ""),
+    ("paint", "x: u8, y: u8, w: u8, h: u8", ""),
+    ("collision", "x: u8, y: u8", "u8"),
+    ("occupied", "mut g: World, x: u8, y: u8", "bool"),
+    ("interact", "mut g: World, x: u8, y: u8", ""),
+    ("triggers", "mut g: World, old_x: u8, old_y: u8", ""),
+]
+
+
+def indent(lines):
+    return ["    " + line for line in lines]
+
+
+def function(name, params, body, result="", public=False):
+    signature = ("pub " if public else "") + f"fn {name}({params})"
+    if result:
+        signature += f" -> {result}"
+    return "\n".join(
+        ["@overflow(wrap)", signature + " needs { gbc.Console } {", *indent(body), "}"]
+    )
+
+
+def dispatch(count):
+    lines = []
+    for name, params, result in DISPATCH:
+        args = ", ".join(item.split(":")[0] for item in params.split(", "))
+        selector = "g.scene"
+        if not params.startswith("mut g"):
+            selector = "scene"
+            params = "scene: u8, " + params
+        body = []
+        for i in range(count):
+            call = f"game.room{i}.{name}({args})"
+            if i + 1 == count:
+                body.append(call)
+            elif result:
+                body.append(f"if {selector} == {i} {{ return {call} }}")
+            else:
+                body.append(f"if {selector} == {i} {{ {call}; return }}")
+        lines.append(function(name, params, body, result))
+    return "\n\n".join(lines)
+
+
+def main_module(project):
+    settings = project.settings
+    start = project.scene_index(settings.get("startSceneId") or project.scenes[0]["id"])
+    x, y = number(settings.get("startX", 9), "startX"), number(settings.get("startY", 9), "startY")
+    facing = direction(settings.get("startDirection", "down"))
+    speed = settings.get("startMoveSpeed", 1)
+    if speed not in (1, 2, 4, 8):
+        project.warn("Player speed rounded to a whole-pixel step of 1, 2, 4 or 8")
+        speed = min((1, 2, 4, 8), key=lambda s: abs(s - float(speed)))
+    count = max(1, max(len(scene["actors"]) for scene in project.scenes))
+    variables = max(1, len(project.variables))
+    fields = [
+        ("scene", "u8", start),
+        ("x", "u8", x),
+        ("y", "u8", y),
+        ("facing", "u8", facing),
+        ("next", "bool", "true"),
+        ("tick", "u8", 0),
+        ("player_visible", "bool", "true"),
+        ("width", "u8", 20),
+        ("height", "u8", 18),
+        ("camera_x", "u8", 0),
+        ("camera_y", "u8", 0),
+        ("actor_x", f"[u8; {count}]", f"[0; {count}]"),
+        ("actor_y", f"[u8; {count}]", f"[0; {count}]"),
+        ("actor_dir", f"[u8; {count}]", f"[0; {count}]"),
+        ("visible", f"[bool; {count}]", f"[false; {count}]"),
+        ("vars", f"[i16; {variables}]", f"[0; {variables}]"),
+    ]
+    declaration = "\n".join(
+        [
+            f"const STEP: u8 = {int(speed)}",
+            "",
+            "pub struct World {",
+            *[f"    {field}: {kind}," for field, kind, _ in fields],
+            "}",
+        ]
+    )
+    initial = "\n".join(
+        [
+            "let g = World {",
+            *[f"            {key}: {value}," for key, _, value in fields],
+            "        }",
+        ]
+    )
+    source = (PACKAGE / "template/overworld.blood").read_text()
+    return (
+        source.replace("// WORLD_DECLARATION", declaration)
+        .replace("// WORLD_INITIALIZER", initial)
+        .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)))
+    )
+
+
+def actor_position(item, axis):
+    pixels = item.get("coordinateType") == "pixels"
+    value = number(item.get(axis, 0), "actor " + axis, 2040 if pixels else 255)
+    return value // 8 if pixels else value
+
+
+def intersects(trigger, width, height, x, y):
+    x0 = number(trigger.get("x", 0), "trigger x", width - 1)
+    y0 = number(trigger.get("y", 0), "trigger y", height - 1)
+    x1 = x0 + number(trigger.get("width", 1), "trigger width", width - x0, 1)
+    y1 = y0 + number(trigger.get("height", 1), "trigger height", height - y0, 1)
+    return f"({x} + 1 >= {x0} && {x} < {x1} && {y} >= {y0} && {y} < {y1})"
+
+
+class Room:
+    def __init__(self, project, index):
+        self.project = project
+        self.index = index
+        self.scene = project.scenes[index]
+        self.graphics = Graphics(project, self.scene)
+        self.bg = self.graphics.bg
+        self.events = Events(project, self.scene, self.graphics.ui)
+        self.functions = []
+        self.bodies = {name: [] for name, _, _ in DISPATCH}
+        self.slots = 0
+        self.drawers = {}
+
+    def warn(self, message):
+        self.project.warn(f"{self.scene['label']}: {message}")
+
+    def maps(self):
+        # Split wide maps into horizontal bands. Each byte literal lives in the
+        # switched bank of its leaf routine. The camera may span two bands.
+        w, h = self.bg.width, self.bg.height
+        rows = max(1, 2048 // w)
+        paint, collision = self.bodies["paint"], self.bodies["collision"]
+        for band, y in enumerate(range(0, h, rows)):
+            end = min(y + rows, h)
+            pairs = self.bg.pairs[2 * y * w : 2 * end * w]
+            offset = f"(y - {y}).to_u16() * {w} + x.to_u16()"
+            self.functions.append(
+                function(
+                    f"band_{band}",
+                    "x: u8, y: u8, w: u8, h: u8",
+                    [
+                        f"let offset = {offset}",
+                        f"gbc.Console.blit(x, y, w, h, {w}, offset, {byte_literal(pairs)})",
+                    ],
+                )
+            )
+            if y == 0 and end == h:
+                paint.append("band_0(x, y, w, h)")
+            else:
+                paint.extend(
+                    [
+                        f"if y < {end} && y + h > {y} {{",
+                        f"    let first = if y > {y} {{ y }} else {{ {y}u8 }}",
+                        f"    let last = if y + h < {end} {{ y + h }} else {{ {end}u8 }}",
+                        f"    band_{band}(x, first, w, last - first)",
+                        "}",
+                    ]
+                )
+            cells = self.bg.collisions[y * w : end * w]
+            if any(cells):
+                self.functions.append(
+                    function(
+                        f"walls_{band}",
+                        "x: u8, y: u8",
+                        [
+                            f"let offset = {offset}",
+                            f"gbc.Console.lookup(offset, {byte_literal(cells)})",
+                        ],
+                        "u8",
+                    )
+                )
+                collision.append(f"if y >= {y} && y < {end} {{ return walls_{band}(x, y) }}")
+        collision.append("0")
+
+    def sprite(self, item, frames, name, player=False):
+        poses = tuple(frames if player else frames[:4])
+        maximum = max(len(raw) // 4 for group in poses for raw in group)
+        if not maximum:
+            return None
+        if maximum > 40:
+            raise CompileError("a sprite frame exceeds the 40-part hardware limit")
+        self.slots += maximum
+        animate = player or bool(item.get("animate", False))
+        speed = number(item.get("animSpeed") or 8, "animation speed", 255, 0)
+        fixed = number(item.get("frame", 0), "sprite frame")
+        key = (poses, animate, speed, fixed)
+        if key in self.drawers:
+            return self.drawers[key]
+        self.drawers[key] = name
+        # The cursor counts only parts drawn on this frame. Off-camera actors
+        # consume no OAM. Drop an entire sprite if the remaining slots run out.
+        seen = {}
+        choices = {}
+        for direction_index, group in enumerate(poses):
+            choices.setdefault(group, []).append(direction_index)
+        body = []
+        for group, indexes in choices.items():
+            body.append("if " + " || ".join(f"pose == {i}" for i in indexes) + " {")
+            animated = len(group) > 1 and animate
+            if animated:
+                body.append(f"    let frame = (tick / {max(1, speed)}) % {len(group)}")
+            for index, parts in enumerate(group):
+                if not parts or (not animated and index != fixed % len(group)):
+                    continue
+                if parts not in seen:
+                    leaf = f"{name}_frame_{len(seen)}"
+                    seen[parts] = leaf
+                    self.functions.append(
+                        function(
+                            leaf,
+                            "first: u8, x: u8, y: u8",
+                            [f"gbc.Console.metasprite(first, x, y, {byte_literal(parts)})"],
+                        )
+                    )
+                count = len(parts) // 4
+                test = f"first <= {40 - count}"
+                if animated:
+                    test = f"frame == {index} && {test}"
+                body.extend(
+                    [
+                        f"    if {test} {{",
+                        f"        {seen[parts]}(first, x, y)",
+                        f"        return first + {count}",
+                        "    }",
+                    ]
+                )
+            body.append("}")
+        body.append("first")
+        self.functions.append(
+            function(name, "first: u8, x: u8, y: u8, pose: u8, tick: u8", body, "u8")
+        )
+        return name
+
+    def draw_actor(self, name, i, pinned):
+        # Share camera culling and coordinate translation between actors
+        # using the same poses. Large scenes stay within a single ROM bank.
+        wrapper = name + ("_pinned" if pinned else "_world")
+        if wrapper not in self.drawers:
+            self.drawers[wrapper] = wrapper
+            body = [
+                "if !g.visible[i] { return first }",
+                "let ax = g.actor_x[i].to_u16() * 8",
+                "let ay = g.actor_y[i].to_u16() * 8",
+                "if ax + 24 <= cx || ax >= cx + 168 || ay + 16 <= cy || ay >= cy + 160 { return first }",
+                f"{name}(first, (ax - cx).to_u8(), (ay - cy).to_u8() - 8, g.actor_dir[i], g.tick)",
+            ]
+            self.functions.append(
+                function(
+                    wrapper, "mut g: game.World, i: u64, first: u8, cx: u16, cy: u16", body, "u8"
+                )
+            )
+        camera = "0, 0" if pinned else "cx, cy"
+        self.bodies["scene_draw"].append(f"first = {wrapper}(mut g, {i}, first, {camera})")
+
+    def actors(self):
+        settings = self.project.settings
+        default_player = settings.get("defaultPlayerSprites", {}).get(
+            self.scene.get("type", "TOPDOWN")
+        )
+        key = (
+            self.scene.get("playerSpriteSheetId")
+            or default_player
+            or settings.get("playerSpriteSheetId")
+        )
+        player = self.graphics.frames(key, settings.get("playerPaletteId"), player=True)
+        self.sprite({"animSpeed": settings.get("startAnimSpeed")}, player, "player", True)
+        draw = self.bodies["scene_draw"]
+        draw.append("let first = 0u8")
+        if self.slots:
+            draw.extend(
+                [
+                    "if g.player_visible {",
+                    "    let pose = if walking { g.facing + 4 } else { g.facing }",
+                    "    first = player(first, x, y, pose, g.tick)",
+                    "}",
+                ]
+            )
+        setup = self.bodies["setup"]
+        setup += [f"g.width = {self.bg.width}", f"g.height = {self.bg.height}"]
+        for i, obj in enumerate(self.scene["actors"]):
+            px, py = actor_position(obj, "x"), actor_position(obj, "y")
+            if obj.get("coordinateType") == "pixels" and (
+                obj.get("x", 0) % 8 or obj.get("y", 0) % 8
+            ):
+                self.warn(f"actor {i} snapped to the 8-pixel grid")
+            if obj.get("persistent") or obj.get("collisionGroup") not in ("", None, "none"):
+                self.warn(f"actor {i} uses scene-local, button-driven interaction")
+            for prop in ("updateScript", "hit1Script", "hit2Script", "hit3Script"):
+                if obj.get(prop):
+                    self.warn(f"actor {i} {prop} is not executed")
+            x, y, facing = f"g.actor_x[{i}]", f"g.actor_y[{i}]", f"g.actor_dir[{i}]"
+            visible = f"g.visible[{i}]"
+            setup.extend(
+                [
+                    f"{x} = {px}",
+                    f"{y} = {py}",
+                    f"{facing} = {direction(obj.get('direction', 'down'))}",
+                    f"{visible} = true",
+                ]
+            )
+            parts = self.graphics.frames(obj.get("spriteSheetId"), obj.get("paletteId"))
+            name = self.sprite(obj, parts, f"actor_{i}")
+            if name:
+                self.draw_actor(name, i, obj.get("isPinned"))
+            self.bodies["start"] += self.events.script(obj, "startScript")
+            if obj.get("isPinned"):
+                if obj.get("script"):
+                    self.warn(f"pinned actor {i} has no collision or talk target")
+                continue
+            overlap = f"{visible} && y == {y} && x + 1 >= {x} && x <= {x} + 1"
+            self.bodies["occupied"].append(f"if {overlap} {{ return true }}")
+            talk = self.events.script(obj)
+            if talk:
+                self.bodies["interact"].extend(
+                    [f"if {overlap} {{", *indent(talk), "    return", "}"]
+                )
+        self.bodies["occupied"].append("false")
+
+    def render(self):
+        self.maps()
+        self.bodies["start"] += self.events.script(self.scene)
+        self.actors()
+        for prop in ("playerHit1Script", "playerHit2Script", "playerHit3Script"):
+            if self.scene.get(prop):
+                self.warn(f"{prop} is not executed")
+        for trigger in self.scene["triggers"]:
+            new = intersects(trigger, self.bg.width, self.bg.height, "g.x", "g.y")
+            old = intersects(trigger, self.bg.width, self.bg.height, "old_x", "old_y")
+            for key, a, b in (("script", new, old), ("leaveScript", old, new)):
+                script = self.events.script(trigger, key)
+                if script:
+                    self.bodies["triggers"].extend([f"if {a} && !{b} {{", *indent(script), "}"])
+        self.bodies["setup"].append("load_art()")
+        self.functions.append(
+            "\n".join(["fn load_art() needs { gbc.Console } {", *self.graphics.upload(), "}"])
+        )
+        for name, params, result in DISPATCH:
+            self.functions.append(
+                function(
+                    name, params.replace("World", "game.World"), self.bodies[name], result, True
+                )
+            )
+        return (
+            "\n\n".join(
+                [f"namespace game.room{self.index}", *self.functions, *self.events.functions]
+            )
+            + "\n"
+        )

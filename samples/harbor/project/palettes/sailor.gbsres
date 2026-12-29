@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "sailor",
+  "name": "Sailor",
+  "colors": [
+    "FFFBC9",
+    "49CDD1",
+    "22668F",
+    "2D264F"
+  ]
+}
