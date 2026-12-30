@@ -14,9 +14,20 @@ fn adventure(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     }
     if x != 0 { g.facing = if x > 0 { 0u8 } else { 1u8 } }
     else if y != 0 && !ADV_HORIZONTAL { g.facing = if y > 0 { 3u8 } else { 2u8 } }
+    // DASH
     if pressed & ADV_INTERACT != 0 { talk(mut g); return }
     g.vx = approach(g.vx, x, accel, ADV_DRAG)
     g.vy = approach(g.vy, y, accel, ADV_DRAG)
     if move_x(mut g, g.vx) { g.vx = 0 }
     if move_y(mut g, g.vy) { g.vy = 0 }
+}
+
+// DASH_ROUTINE
+fn adventure_dash(mut g: World, keys: u8, pressed: u8) -> bool needs { gbc.Console } {
+    if g.dash_left == 0 {
+        if !g.allow_adv_dash || !request_dash(mut g, keys, pressed, 15, ADV_DASH_KEY) { return false }
+        if !begin_dash(mut g, ADV_DASH_TICKS, ADV_DASH_DELAY, ADV_DASH_MASK, ADV_DASH_LENGTH) { return false }
+    }
+    dash_step(mut g, ADV_DASH_STEP, ADV_DASH_MASK)
+    true
 }

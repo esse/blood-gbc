@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from .engines import CONTROLLERS, wall_group
+from .engines import CONTROLLERS, dash_modes, wall_group
 from .project import direction, number
 from .source import function, indent
 
@@ -137,18 +137,19 @@ class Collisions:
     def prepare(self):
         room = self.room
         self.player = self.scripts(room.scene, "playerHit")
-        if room.scene["mode"] == "SHMUP" and (group := wall_group(room.project)):
-            if hit := self.player[group]:
-                room.bodies["setup"].append("g.wall_delay = 0")
-                room.bodies["scene_update"].extend(
-                    [
-                        "if g.wall_delay != 0 { g.wall_delay -= 1 }",
-                        "if g.hit_wall && g.wall_delay == 0 {",
-                        "    g.wall_delay = 20",
-                        *indent(hit),
-                        "}",
-                    ]
-                )
+        if room.scene["mode"] != "SHMUP" or not (group := wall_group(room.project)):
+            return
+        if hit := self.player[group]:
+            room.bodies["setup"].append("g.wall_delay = 0")
+            room.bodies["scene_update"].extend(
+                [
+                    "if g.wall_delay != 0 { g.wall_delay -= 1 }",
+                    "if g.hit_wall && g.wall_delay == 0 {",
+                    "    g.wall_delay = 20",
+                    *indent(hit),
+                    "}",
+                ]
+            )
 
     def actor(self, actor, index):
         room = self.room
@@ -168,6 +169,8 @@ class Collisions:
                 room.bodies["setup"].append(f"g.contact[{index}] = false")
                 px, py = position(room.scene, None)
                 test = overlap(px, py, index, room.scene, 16, 8)
+                if room.scene["mode"] in dash_modes(room.project):
+                    test = "g.dash_mask & 4 != 0 && " + test
                 room.bodies["scene_update"].extend(
                     [
                         f"if g.player_visible && {test} {{",

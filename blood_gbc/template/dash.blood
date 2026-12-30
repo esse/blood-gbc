@@ -1,0 +1,99 @@
+// Fields and input differ by controller. Both use a 15-update double tap
+// window and split fast movement into at most one tile per collision test.
+const CHECK_TRIGGERS: u8 = 8
+
+fn reset_dash(mut g: World) {
+    g.dash_left = 0
+    g.dash_delay = 0
+    g.dash_tap = 0
+    g.dash_window = 0
+    g.dash_mask = 255
+    g.dashing = false
+}
+
+@overflow(wrap)
+fn request_dash(mut g: World, keys: u8, pressed: u8, directions: u8, chord: u8) -> bool {
+    if g.dash_window != 0 { g.dash_window -= 1 }
+    if g.dash_delay != 0 {
+        g.dash_delay -= 1
+        return false
+    }
+    if chord != 0 { return keys & chord == chord && pressed & chord != 0 }
+    if pressed & directions == 0 { return false }
+    let dir = keys & directions
+    if g.dash_window != 0 && g.dash_tap == dir {
+        g.dash_window = 0
+        return true
+    }
+    g.dash_tap = dir
+    g.dash_window = 15
+    false
+}
+
+@overflow(wrap)
+fn destination(pos: i16, distance: i16, limit: i16, back: bool) -> i16 {
+    if back {
+        if pos < distance { return 0 }
+        return pos - distance
+    }
+    if limit - pos < distance { return limit }
+    pos + distance
+}
+
+// A dash through walls needs a clear landing. Test every cell the feet
+// would cover, including a third column or second row at partial offsets.
+@overflow(wrap)
+fn clear_landing(mut g: World, distance: i16) -> bool needs { gbc.Console } {
+    let x = g.fx
+    let y = g.fy
+    if g.facing < 2 { x = destination(x, distance, (g.width.to_i16() - 2) << 7, g.facing == 1) }
+    else { y = destination(y, distance, (g.height.to_i16() - 1) << 7, g.facing == 2) }
+    let row = y >> 7
+    while row <= (y + 127) >> 7 {
+        let col = x >> 7
+        while col <= (x + 255) >> 7 {
+            if collision(g.scene, col.to_u8(), row.to_u8()) & 15 != 0 { return false }
+            col += 1
+        }
+        row += 1
+    }
+    true
+}
+
+@overflow(wrap)
+fn begin_dash(mut g: World, frames: u8, delay: u8, mask: u8, distance: i16) -> bool needs { gbc.Console } {
+    if mask & CHECK_TILES == 0 && !clear_landing(mut g, distance) { return false }
+    g.dash_left = frames
+    g.dash_delay = delay
+    g.dash_dir = g.facing
+    g.dash_window = 0
+    g.climbing = false
+    g.vx = 0
+    g.vy = 0
+    true
+}
+
+@overflow(wrap)
+fn dash_step(mut g: World, distance: i16, mask: u8) needs { gbc.Console } {
+    g.dashing = true
+    g.dash_mask = mask
+    g.facing = g.dash_dir
+    g.dash_left -= 1
+    let left = distance
+    loop {
+        let step = if left > 128 { 128i16 } else { left }
+        left -= step
+        let old_x = g.x
+        let old_y = g.y
+        if g.facing == 1 || g.facing == 2 { step = 0i16 - step }
+        let stopped = if g.facing < 2 { move_x(mut g, step) } else { move_y(mut g, step) }
+        g.x = (g.fx >> 7).to_u8()
+        g.y = (g.fy >> 7).to_u8()
+        if mask & CHECK_TRIGGERS != 0 && (g.x != old_x || g.y != old_y) {
+            triggers(mut g, old_x, old_y)
+            if g.next || !g.dashing { return }
+        }
+        if stopped || left == 0 { break }
+        move_camera(mut g, aim(g.fx, g.width, 20), aim(g.fy, g.height, 18), false)
+    }
+}

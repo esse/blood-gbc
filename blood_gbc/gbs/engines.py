@@ -28,6 +28,8 @@ MOTION_FIELDS = [
     ("buffer", "u8", 0),
     ("extra", "u8", 0),
     ("phase", "u8", 0),
+    ("dashing", "bool", "false"),
+    ("dash_mask", "u8", 255),
 ]
 
 
@@ -43,15 +45,36 @@ PLATFORM_FIELDS = [
     ("kick_time", "u8", 0),
 ]
 
+DASH_FIELDS = [
+    ("dash_left", "u8", 0),
+    ("dash_delay", "u8", 0),
+    ("dash_tap", "u8", 0),
+    ("dash_window", "u8", 0),
+    ("dash_dir", "u8", 0),
+]
+
 # These switches are mutable. A game can unlock an ability with an event.
 SWITCHES = {
-    "PLATFORM": {"plat_float_active": "allow_float", "plat_drop_through_active": "allow_drop"},
+    "PLATFORM": {
+        "plat_float_active": "allow_float",
+        "plat_drop_through_active": "allow_drop",
+        "plat_dash_active": "allow_plat_dash",
+    },
+    "ADVENTURE": {"adv_dash_active": "allow_adv_dash"},
 }
 
 
 def enabled(project, name, default=1):
     value = project.engine_fields.get(name, default)
     return value if isinstance(value, bool) else bool(number(value, name, 1))
+
+
+def dash_modes(project):
+    return {
+        mode
+        for mode in ("PLATFORM", "ADVENTURE")
+        if mode in project.modes and enabled(project, f"FEAT_{mode}_DASH", 0)
+    }
 
 
 def fields(project):
@@ -62,6 +85,8 @@ def fields(project):
         result.extend(MOTION_FIELDS)
     if "PLATFORM" in project.modes:
         result.extend(PLATFORM_FIELDS)
+    if dash_modes(project):
+        result.extend(DASH_FIELDS)
     for mode, switches in SWITCHES.items():
         if mode in project.modes:
             for name, field in switches.items():
@@ -100,6 +125,36 @@ def option(project, name, default, values):
 def button(project, name, default="A"):
     keys = ["INPUT_" + key for key in BUTTONS]
     return 1 << keys.index(option(project, name, "INPUT_" + default, keys))
+
+
+def dash_settings(project, mode, define):
+    prefix = "adv" if mode == "ADVENTURE" else "plat"
+
+    def setting(key, default, high=255, low=0):
+        name = f"{prefix}_dash_{key}"
+        return number(project.engine_fields.get(name, default), name, high, low)
+
+    chords = {
+        "DASH_INPUT_DOUBLE_TAP": 0,
+        "DASH_INPUT_A": 16,
+        "DASH_INPUT_B": 32,
+        "DASH_INPUT_INTERACT": button(project, f"INPUT_{mode}_INTERACT"),
+    }
+    if mode == "PLATFORM":
+        chords["DASH_INPUT_DOWN_JUMP"] = 8 | button(project, "INPUT_PLATFORM_JUMP")
+        define("DASH_FROM", setting("from", 3, 7))
+        define("DASH_JUMP_FROM", setting("jump_from", 1, 3))
+        define("DASH_GRAVITY", enabled(project, "FEAT_PLATFORM_DASH_USE_GRAVITY", 0))
+    key = option(project, f"INPUT_{mode}_DASH", "DASH_INPUT_DOUBLE_TAP", chords)
+    frames = setting("frames", 15, 60, 1)
+    step = setting("dist", 2048, 5120) // frames
+    label = prefix.upper() + "_DASH_"
+    define(label + "KEY", chords[key])
+    define(label + "TICKS", frames)
+    define(label + "DELAY", setting("ready_frames", 10, 128))
+    define(label + "MASK", setting("mask", 255))
+    define(label + "STEP", step, "i16")
+    define(label + "LENGTH", step * frames, "i16")
 
 
 def constants(project):
@@ -225,11 +280,12 @@ def constants(project):
         if not 0 <= speed <= 8:
             raise CompileError("startMoveSpeed must be within 0..8")
         define("PLAYER_SPEED", round(16 * speed), "i16")
-    for mode in ("PLATFORM", "ADVENTURE"):
-        if mode in project.modes:
-            for feature in ("DASH", "PUSH"):
-                if flag(f"FEAT_{mode}_{feature}", 0):
-                    project.warn(f"{mode}: the {feature} option requires a custom controller")
+    modes = dash_modes(project)
+    define("DASHES", bool(modes))
+    for mode in sorted(modes):
+        dash_settings(project, mode, define)
+    if "ADVENTURE" in project.modes and flag("FEAT_ADVENTURE_PUSH", 0):
+        project.warn("ADVENTURE: the PUSH option requires a custom controller")
     return "\n".join(lines)
 
 
@@ -238,10 +294,22 @@ def controller_module(project):
     if project.modes.intersection(CONTROLLERS):
         templates = PACKAGE / "template"
         calls = []
+        dashes = dash_modes(project)
+        if dashes:
+            parts.append((templates / "dash.blood").read_text().rstrip())
         for mode, name in CONTROLLERS.items():
             if mode in project.modes:
                 calls.append(f"if g.engine == {mode} {{ {name}(mut g, keys, pressed) }}")
                 source = (templates / (name + ".blood")).read_text().rstrip()
+                if mode in ("ADVENTURE", "PLATFORM"):
+                    source, _, dash = source.partition("// DASH_ROUTINE")
+                    if mode in dashes:
+                        source = source.replace(
+                            "// DASH", f"if {name}_dash(mut g, keys, pressed) {{ return }}"
+                        )
+                        source += dash
+                    else:
+                        source = source.replace("// DASH", "").rstrip()
                 if name == "shooter":
                     source = source.replace(
                         "// RESET_WALL", "g.hit_wall = false" if wall_group(project) else ""
@@ -269,6 +337,7 @@ def controller_module(project):
                 "// RAMP_EDGE",
                 "if joins_ramp(mut g, x, y, right) { return false }" if project.slopes else "",
             )
+            .replace("// RESET_DASH", "reset_dash(mut g)" if dashes else "")
             .replace("// WALL_CONTACT", "g.hit_wall = true" if wall_group(project) else "")
             .replace("// MODE_STEP", "\n    ".join(calls))
             .rstrip()

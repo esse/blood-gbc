@@ -3,7 +3,7 @@ from functools import cache
 from pathlib import Path
 
 import pytest
-from libretro import find_core
+from libretro import Libretro, find_core
 from pyboy import PyBoy
 
 from blood_gbc.driver import build
@@ -58,3 +58,34 @@ def core_path(request):
     if (path := find_core(name)) is None:
         pytest.skip(f"install libretro-{name} or set {name.upper()}_CORE")
     return path
+
+
+def run_controller(cart, play, core=None):
+    """Run a joypad-only route and expose the generated controller's debug bytes."""
+    if core is not None:
+        with Libretro(core, cart) as other:
+            other.advance(220)
+            ram = other.regions[0xC000]
+
+            def advance(n, *keys):
+                other.advance(n, *keys)
+                assert ram[0xA0:0xA2] == [1, 0]
+                return ram[0x100:0x113]
+
+            play(advance)
+        return
+    with pyboy(cart, frames=220) as e:
+        held = set()
+
+        def press(n, *keys):
+            for key in held.difference(keys):
+                e.button_release(key)
+            for key in set(keys) - held:
+                e.button_press(key)
+            held.clear()
+            held.update(keys)
+            e.tick(n, False, False)
+            assert e.memory[STATUS : TRAP + 1] == [1, 0]
+            return e.memory[DEBUG : DEBUG + 19]
+
+        play(press)

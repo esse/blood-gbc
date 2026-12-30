@@ -193,6 +193,7 @@ fn fall(mut g: World, keys: u8) needs { gbc.Console } {
 @overflow(wrap)
 fn platform(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     if g.drop != 0 { g.drop -= 1 }
+    // DASH
     let ladder = g.climbing
     if LADDERS && climb(mut g, keys, pressed) { return }
     platform_x(mut g, keys)
@@ -203,4 +204,28 @@ fn platform(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     takeoff(mut g, keys, pressed, ladder)
     if g.coyote != 0 { g.coyote -= 1 }
     fall(mut g, keys)
+}
+
+// DASH_ROUTINE
+@overflow(wrap)
+fn platform_dash(mut g: World, keys: u8, pressed: u8) -> bool needs { gbc.Console } {
+    let from = if g.climbing { 4u8 } else if g.grounded { 1u8 } else { 2u8 }
+    if g.dash_left == 0 {
+        if !g.allow_plat_dash || !request_dash(mut g, keys, pressed, 3, PLAT_DASH_KEY) { return false }
+        if DASH_FROM & from == 0 { return false }
+        if keys & gbc.RIGHT != 0 { g.facing = 0 }
+        else if keys & gbc.LEFT != 0 { g.facing = 1 }
+        else { g.facing &= 1 }
+        if !begin_dash(mut g, PLAT_DASH_TICKS, PLAT_DASH_DELAY, PLAT_DASH_MASK, PLAT_DASH_LENGTH) { return false }
+        g.jump_type = 0
+        g.buffer = 0
+        g.kick_time = 0
+    } else if JUMP && DASH_JUMP_FROM & from != 0 && pressed & JUMP_KEY != 0 {
+        g.dash_left = 0
+        g.coyote = 1
+        return false
+    }
+    if DASH_GRAVITY { fall(mut g, keys) }
+    dash_step(mut g, PLAT_DASH_STEP, PLAT_DASH_MASK)
+    true
 }

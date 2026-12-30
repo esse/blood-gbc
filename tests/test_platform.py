@@ -3,8 +3,7 @@
 import json
 
 import pytest
-from conftest import DEBUG, STATUS, TRAP, pyboy
-from libretro import Libretro
+from conftest import run_controller
 from test_engines import command, on, switch
 from test_import import embedded
 
@@ -162,27 +161,9 @@ def play(press):
 
 
 def test_platform(cart):
-    with pyboy(cart, frames=220) as e:
-
-        def press(n, *keys):
-            for key in keys:
-                e.button(key, delay=n)
-            e.tick(n, False, False)
-            assert e.memory[STATUS : TRAP + 1] == [1, 0]
-            return e.memory[DEBUG : DEBUG + 19]
-
-        play(press)
+    run_controller(cart, play)
 
 
 @pytest.mark.libretro
 def test_platform_cores(cart, core_path):
-    with Libretro(core_path, cart) as other:
-        other.advance(220)
-        ram = other.regions[0xC000]
-
-        def press(n, *keys):
-            other.advance(n, *keys)
-            assert ram[0xA0:0xA2] == [1, 0]
-            return ram[0x100:0x113]
-
-        play(press)
+    run_controller(cart, play, core_path)

@@ -1,3 +1,6 @@
+const CHECK_ACTORS: u8 = 4
+const CHECK_TILES: u8 = 16
+
 // Positions and velocities use sixteenths of a pixel. The player's two-tile
 // footprint is 16 by 8 pixels at the bottom of the sprite.
 @overflow(wrap)
@@ -64,6 +67,7 @@ fn start_motion(mut g: World) needs { gbc.Console } {
     g.drop = 0
     g.extra = 0
     g.phase = 0
+    // RESET_DASH
     // RESET_PLATFORM
     let cx = aim(g.fx, g.width, 20)
     let cy = aim(g.fy, g.height, 18)
@@ -110,11 +114,12 @@ fn talk(mut g: World) needs { gbc.Console } {
 @overflow(wrap)
 fn side_wall(mut g: World, x: u8, y: u8, right: bool) -> bool needs { gbc.Console } {
     let mask = if right { 4u8 } else { 8u8 }
-    if collision(g.scene, x, y) & mask != 0 {
+    if (!DASHES || g.dash_mask & CHECK_TILES != 0) && collision(g.scene, x, y) & mask != 0 {
         // RAMP_EDGE
         // WALL_CONTACT
         return true
     }
+    if DASHES && g.dash_mask & CHECK_ACTORS == 0 { return false }
     occupied(mut g, if right { x - 1 } else { x }, y)
 }
 
@@ -145,8 +150,11 @@ fn move_x(mut g: World, speed: i16) -> bool needs { gbc.Console } {
 fn row_wall(mut g: World, row: u8, down: bool) -> bool needs { gbc.Console } {
     let left = (g.fx >> 7).to_u8()
     let right = ((g.fx + 255) >> 7).to_u8()
-    if occupied(mut g, left, row) { return true }
-    if right > left + 1 && occupied(mut g, left + 1, row) { return true }
+    if !DASHES || g.dash_mask & CHECK_ACTORS != 0 {
+        if occupied(mut g, left, row) { return true }
+        if right > left + 1 && occupied(mut g, left + 1, row) { return true }
+    }
+    if DASHES && g.dash_mask & CHECK_TILES == 0 { return false }
     let mask = if down { 1u8 } else { 2u8 }
     let x = left
     while x <= right {
@@ -182,6 +190,7 @@ fn motion(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     let oy = g.y
     let px = g.fx
     let py = g.fy
+    if DASHES { g.dash_mask = 255; g.dashing = false }
     // MODE_STEP
     if g.next { return }
     g.moving = g.fx != px || g.fy != py
@@ -190,6 +199,7 @@ fn motion(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     if g.engine != SHMUP {
         move_camera(mut g, aim(g.fx, g.width, 20), aim(g.fy, g.height, 18), false)
     }
+    if DASHES && g.dashing { return }
     if g.engine == POINTNCLICK {
         if pressed & gbc.A != 0 { interact(mut g, g.x, g.y) }
     } else if ox != g.x || oy != g.y {
