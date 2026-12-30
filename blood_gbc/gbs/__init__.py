@@ -100,6 +100,7 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
             "version": project.version,
             "scenes": rooms,
             "variables": project.variables,
+            "script_arguments": project.script_words,
             "arrays": project.arrays,
             "music": tracks,
             "sounds": sounds,

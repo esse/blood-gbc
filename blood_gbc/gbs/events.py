@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import actors, animations, shots
+from . import actors, animations, scripts, shots
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -127,17 +127,25 @@ class Events:
         key = variable_id(key)
         if not isinstance(key, str) or not key or key == "LAST_VARIABLE":
             raise Unsupported(f"unknown variable {key!r}")
+        if self.custom and key in self.custom[-1].variables:
+            return self.custom[-1].variables[key]
+        if re.fullmatch("V[0-9]+", key):
+            raise Unsupported(f"unbound script variable {key!r}")
         resource = key
         if re.fullmatch("L[0-9]+", key):
-            resource = self.owner + "__" + key
-            key = self.owner + ":" + key
+            owner = self.custom[-1].key if self.custom else self.owner
+            resource = owner + "__" + key
+            key = owner + ":" + key
         spec = self.project.assets["variable"].get(resource, {})
         if spec.get("type") == "array":
             length = number(spec.get("length"), f"array {key!r} length", 512, 1)
             arrays = self.project.arrays
             info = arrays.setdefault(key, {"field": f"array_{len(arrays)}", "length": length})
             return f"g.{info['field']}", length
-        return key, None
+        index = self.project.variables.setdefault(key, len(self.project.variables))
+        if index >= 512:
+            raise CompileError("too many event variables for WRAM (maximum 512)")
+        return f"g.vars[{index}]", None
 
     def array(self, key):
         name, length = self.reference(key)
@@ -166,10 +174,7 @@ class Events:
             return f"{key}[{index}]"
         if subscript is not None:
             raise Unsupported(f"indexed variable {key!r} has no array definition")
-        index = self.project.variables.setdefault(key, len(self.project.variables))
-        if index >= 512:
-            raise CompileError("too many event variables for WRAM (maximum 512)")
-        return f"g.vars[{index}]"
+        return key
 
     def expr(self, value, depth=0):
         """Generate an i16 expression, restricting operators to a fixed vocabulary."""
@@ -277,7 +282,7 @@ class Events:
             if re.search(r"[^\x20-\x7e\n\r\t]", page):
                 self.warn("EVENT_TEXT contains non-ASCII characters, replaced by '?'")
             page = re.sub(r"[^\x20-\x7e\n\r\t]", "?", page)
-            token = re.compile(r"\$([LT]?[0-9]+)\$")
+            token = re.compile(r"\$([LTV]?[0-9]+)\$")
             if re.search(r"![A-Z][^!]*!|\$[A-Za-z0-9]+\$", token.sub("", page)):
                 self.warn("EVENT_TEXT contains unsupported formatting or variable codes")
                 page = re.sub(r"![A-Z][^!]*!", "", page)
@@ -340,6 +345,11 @@ class Events:
         ]
 
     def actor_index(self, key):
+        if self.custom:
+            if key in (None, "$self$"):
+                return None
+            if key in self.custom[-1].actors:
+                return self.custom[-1].actors[key]
         if key in (None, "$self$"):
             key = self.owner
             if any(key == trigger["id"] for trigger in self.scene["triggers"]):
@@ -575,14 +585,9 @@ class Events:
             return actors.event(self, cmd, args)
         if cmd == "EVENT_CALL_CUSTOM_EVENT":
             key = args.get("customEventId")
-            custom = self.project.asset("script", key)
-            if key in self.custom or custom.get("variables") or custom.get("actors"):
-                raise Unsupported(f"recursive or parameterized custom event {key!r}")
-            self.custom.append(key)
-            try:
-                return self.block(custom.get("script", []), depth + 1)
-            finally:
-                self.custom.pop()
+            if any(call.key == key for call in self.custom):
+                raise Unsupported(f"recursive custom script {key!r}")
+            return scripts.invoke(self, key, args, depth)
         raise Unsupported(cmd)
 
     def block(self, events, depth=0):

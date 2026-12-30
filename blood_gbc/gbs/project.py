@@ -106,6 +106,59 @@ def unpack(value, size: int, field: str, *, tilemap=False) -> list[int]:
     return result
 
 
+def apply_prefab(project, kind, instance, label):
+    prefab = project.asset(kind + "Prefab", instance["prefabId"])
+    overrides = instance.get("prefabScriptOverrides", {})
+    if not isinstance(overrides, dict):
+        raise CompileError(f"{label}: expected a prefab override map")
+    unused = set(overrides)
+
+    def expand(script, depth=0):
+        if depth > 24:
+            raise CompileError("prefab event nesting exceeds 24 levels")
+        out = []
+        for event in objects(script, "prefab script"):
+            item = event.copy()
+            key = item.get("id")
+            if key in overrides:
+                row = overrides[key]
+                if not isinstance(row, dict) or not isinstance(row.get("args"), dict):
+                    raise CompileError(f"invalid prefab arguments for event {key!r}")
+                item["args"] = {**item.get("args", {}), **row["args"]}
+                unused.discard(key)
+            if "children" in item:
+                item["children"] = {
+                    branch: expand(children, depth + 1)
+                    for branch, children in item["children"].items()
+                }
+            out.append(item)
+        return out
+
+    # A prefab supplies its own properties and scripts. Placement, identity
+    # and instance-only data remain local to the scene.
+    merged = {**instance, **prefab}
+    for key in (
+        "id",
+        "_resourceType",
+        "_index",
+        "x",
+        "y",
+        "direction",
+        "coordinateType",
+        "isPinned",
+        "symbol",
+    ):
+        if key in instance:
+            merged[key] = instance[key]
+    if overrides:
+        for name, script in prefab.items():
+            if name.lower().endswith("script"):
+                merged[name] = expand(script)
+    for key in sorted(unused):
+        project.warn(f"{label}: {kind} {instance['id']} overrides missing prefab event {key!r}")
+    return merged
+
+
 def read_json(path: Path) -> dict:
     try:
         if path.stat().st_size > 16 * 1024 * 1024:
@@ -148,6 +201,7 @@ class Project:
     input_events: bool = False
     updates: bool = False
     travel: bool = False
+    script_words: int = 0
     animation_slots: int = 0
     run_animation: bool = False
     contacts: bool = False
@@ -321,16 +375,6 @@ def load(path: Path) -> Project:
                     raise CompileError(f"{label}: missing or duplicate {kind} id {key!r}")
                 ids.add(key)
                 if obj.get("prefabId"):
-                    prefab = project.asset(kind + "Prefab", obj["prefabId"])
-                    # Instance positions and identifiers belong to the scene.
-                    merged = {**prefab, **obj}
-                    for name, script in prefab.items():
-                        if name.lower().endswith("script"):
-                            merged[name] = script
-                    if obj.get("prefabScriptOverrides"):
-                        project.warn(
-                            f"{label}: {kind} {key} uses the prefab script without instance overrides"
-                        )
-                    members[index] = merged
+                    members[index] = apply_prefab(project, kind, obj, label)
             scene[kind + "s"] = members
     return project

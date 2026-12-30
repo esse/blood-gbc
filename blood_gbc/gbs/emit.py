@@ -60,8 +60,15 @@ def main_module(project):
         speed = min((1, 2, 4, 8), key=lambda s: abs(s - float(speed)))
     count = max(1, max(len(scene["actors"]) for scene in project.scenes))
     variables = max(1, len(project.variables))
-    if len(project.variables) + sum(a["length"] for a in project.arrays.values()) > 512:
-        raise CompileError("event variables and array elements exceed the 512-word WRAM budget")
+    if (
+        len(project.variables)
+        + project.script_words
+        + sum(a["length"] for a in project.arrays.values())
+        > 512
+    ):
+        raise CompileError(
+            "event variables, arguments and array elements exceed the 512-word WRAM budget"
+        )
     fields = [
         ("scene", "u8", start),
         ("x", "u8", x),
@@ -83,6 +90,8 @@ def main_module(project):
     fields.extend(engines.fields(project))
     fields.extend(animations.fields(project))
     fields.extend(actors.fields(project, count))
+    if n := project.script_words:
+        fields.append(("arguments", f"[i16; {n}]", f"[0; {n}]"))
     fields.extend(shots.fields(project, count))
     for array in project.arrays.values():
         length = array["length"]

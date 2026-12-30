@@ -196,6 +196,11 @@ class Expansion:
             if len(args) > len(names.split()):
                 raise PluginError(f"extra arguments to {name}")
             self.emit(command, **{k: arg(i) for i, k in enumerate(names.split())})
+        elif name == "callScript":
+            values = arg(1, {})
+            if not isinstance(values, dict):
+                raise PluginError("callScript expects an argument object")
+            self.emit("CALL_CUSTOM_EVENT", **{**values, "customEventId": arg(0)})
         elif name == "compileEvents":
             events = arg(0, [])
             if not isinstance(events, list) or len(self.events) + len(events) > 16384:
