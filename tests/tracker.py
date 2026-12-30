@@ -3,7 +3,17 @@
 import struct
 
 
-def uge(rows, *, speed=6, version=6, macro=False, timer=False, title="SOUND CHECK", waves=None):
+def uge(
+    rows,
+    *,
+    speed=6,
+    version=6,
+    macro=False,
+    timer=False,
+    divider=192,
+    title="SOUND CHECK",
+    waves=None,
+):
     data = bytearray()
 
     def word(value):
@@ -46,7 +56,7 @@ def uge(rows, *, speed=6, version=6, macro=False, timer=False, title="SOUND CHEC
     word(speed)
     if version >= 6:
         data.append(int(timer))
-        word(192)
+        word(divider)
     count = max([0, *rows]) // 64 + 1
     word(4 * count)
     for position in range(count):

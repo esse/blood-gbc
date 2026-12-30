@@ -98,7 +98,7 @@ blood-gbc music samples/sky-relay/plugins/Relay/music/aerogram.uge --namespace g
 blood-gbc sound samples/sky-relay/plugins/Relay/sounds/radio.wav --namespace game.radio -o my-game/radio.blood --strict
 ```
 
-Inside the console block, call `game.song.play(1)` once to loop the score and `game.radio.play(1)` to play the effect at medium priority. Call `gbc.Console.music_stop()` to stop just the score, or `gbc.Console.silence()` to stop both. The [audio guide](docs/music.md) describes UGE, four-channel MOD, WAV, VGM, VGZ and FX HAMMER support.
+Inside the console block, call `game.song.play(1)` once to loop the score and `game.radio.play(1)` to play the effect at medium priority. Call `gbc.Console.music_stop()` to stop just the score, or `gbc.Console.silence()` to stop both. The [audio guide](docs/music.md) covers timer-driven UGE tracks, instrument subpatterns, four-channel MOD effects and loops, WAV, VGM, VGZ and FX HAMMER.
 
 ## Scope
 

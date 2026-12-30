@@ -472,6 +472,9 @@ class Lowering(Asm):
             self.emit(f"ld d, {mask * 17}")
         else:
             label = self.tracks.setdefault(data, f"Track{len(self.tracks)}")
+            divisor = stream.header(data)[3]
+            # D holds TMA + 1, reserving zero for the display clock.
+            self.emit(f"ld d, {257 - divisor if divisor else 0}")
         self.load(self.value(option))
         self.emit(f"ld hl, {label}", f"ld bc, BANK({label})", f"call {name}")
 
@@ -623,6 +626,15 @@ def emit_program(module, functions, layout, banked) -> str:
     if asm.clips:
         runtime = (
             "DEF SOUND_CLIPS EQU 1\n" + runtime + Path(__file__).with_name("clips.asm").read_text()
+        )
+    timed = any(stream.header(data)[3] for data in asm.tracks)
+    if timed:
+        runtime = "DEF TIMER_MUSIC EQU 1\n" + runtime
+    if timed or asm.clips:
+        runtime = (
+            "DEF AUDIO_TIMER EQU 1\n"
+            + runtime
+            + Path(__file__).with_name("audio_timer.asm").read_text()
         )
     if asm.scenes:
         runtime = (

@@ -49,6 +49,7 @@ A console call packs arguments into `wArgs` in declaration order. The service ro
 | `$C100–$C1FF` | Diagnostic page, read and written via the SDK |
 | `$C200–$C2E7` | Integer, floating-point and string scratch |
 | `$C2E8–$C2F7` | Optional tracker wave RAM shadow for file effects |
+| `$C2F8–$C2F9` | Optional UGE timer divider and tick phase |
 | `$C300–$DEFF` | 7,168 bytes shared by the optional [native engine](native.md), static frames, recursive argument transfer, the heap and recursive spills and locals |
 | `$DF00–$DFFF` | CPU stack, initially `SP = $E000` |
 | `$FF80` onward | DMA routine copied into high RAM at boot |
@@ -58,9 +59,9 @@ A console call packs arguments into `wArgs` in declaration order. The service ro
 
 The cart starts with interrupts masked. Each feature links its vector and data only when reachable. `present()` publishes shadow OAM and scroll settings during VBlank. It protects DMA and the register updates from interruption.
 
-* [Tracker music](../blood_gbc/music.asm) and [timed effects](../blood_gbc/effects.asm) use VBlank at `$0040`. A busy Blood frame can skip a presentation without skipping the interrupt. Turning the LCD off suspends VBlank.
+* By default, [tracker music](../blood_gbc/music.asm) and [timed effects](../blood_gbc/effects.asm) use VBlank at `$0040`. A busy Blood frame can skip a presentation without skipping the interrupt. Turning the LCD off suspends VBlank.
 * [Parallax](../blood_gbc/parallax.asm) uses [STAT and LYC](https://gbdev.io/pandocs/STAT.html) at `$0048`. Each split is scheduled one scanline early. The handler waits for HBlank, writes [SCX and SCY](https://gbdev.io/pandocs/Scrolling.html), then restores the top band during VBlank. A frame without a new presentation repeats the last complete table.
-* [Sound files](../blood_gbc/clips.asm) advance at 256 Hz on the [hardware timer](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html) at `$0050`. The timer reload accounts for CPU speed. STAT can interrupt a wave packet, while other bank-switching interrupts stay masked. Both audio handlers preserve registers and restore the interrupted ROM bank.
+* [Sound files](../blood_gbc/clips.asm) and [timer-based UGE tracks](../blood_gbc/audio_timer.asm) share a 256 Hz interrupt on the [hardware timer](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html) at `$0050`. The timer reload accounts for CPU speed. STAT can interrupt a wave packet, while other bank-switching interrupts stay masked. Both audio handlers preserve registers and restore the interrupted ROM bank.
 * The [GB Studio script timers](../blood_gbc/gbs/timers.py) use the game’s presentation count. Callback scripts run during an ordinary game update.
 
 See [audio conversion](music.md) for packet validation, loop behavior and channel sharing, and [the raster tests](../tests/test_parallax.py) for pixel comparisons during simultaneous music and WAV playback.

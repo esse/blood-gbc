@@ -14,11 +14,18 @@ wMusicPan: ds 1
 wMusicMute: ds 1
 POPS
 
-; HL = first packet, BC = ROM bank, A = loop flag. A validated stream never
+; D = timer modulo + 1 or zero for VBlank. HL = first packet.
+; BC = ROM bank, A = loop flag. A validated stream never
 ; retains an address in a Blood stack frame or a borrowed WRAM buffer.
 gbc_music_play:
     di
     ld [wMusicLoop], a
+IF DEF(TIMER_MUSIC)
+    ld a, d
+    ld [wMusicRate], a
+    ld a, 240
+    ld [wMusicPhase], a
+ENDC
     ld a, l
     ld [wMusicPtr], a
     ld a, h
@@ -52,6 +59,9 @@ IF DEF(PARALLAX)
     set 0, a
 ENDC
     ld [$ffff], a
+IF DEF(TIMER_MUSIC)
+    call AudioTimerRefresh
+ENDC
     ei
     ret
 
@@ -119,6 +129,11 @@ ENDC
 MusicEnd:
     xor a
     ld [wMusicActive], a
+IF DEF(TIMER_MUSIC)
+    ld [wMusicRate], a
+    call AudioTimerRefresh
+    xor a
+ENDC
 IF DEF(EFFECTS)
     ld a, [wEffectFrames]
     or a
@@ -159,9 +174,21 @@ IF DEF(EFFECTS)
     or a
     jr z, .done
 ENDC
+IF DEF(TIMER_MUSIC)
+    ld a, [wMusicRate]
+    or a
+    jr nz, .done
+ENDC
+    call MusicStep
+.done:
+    pop hl
+    pop af
+    reti
+
+MusicStep:
     ld hl, wMusicDelay
     dec [hl]
-    jr nz, .done
+    ret nz
     push bc
     push de
 IF DEF(BANKED)
@@ -179,10 +206,7 @@ IF DEF(BANKED)
 ENDC
     pop de
     pop bc
-.done:
-    pop hl
-    pop af
-    reti
+    ret
 
 IF DEF(BANKED)
 MusicSelect:

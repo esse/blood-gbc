@@ -1,8 +1,5 @@
-; One active file effect. A timer interrupt advances it at 256 Hz, independent
-; of the display rate. BGM still uses VBlank. Both players save the ROM bank.
+; File effects share the 256 Hz clock with timer-driven tracker streams.
 PUSHS
-SECTION "Sound timer", ROM0[$50]
-    jp ClipInterrupt
 SECTION "Sound cursor", WRAM0[$c0fa]
 wClipDelay: ds 1
 wClipPtr: ds 2
@@ -14,29 +11,8 @@ POPS
 
 ClipTimerOff:
     xor a
-    ldh [$ff07], a
     ld [wClipDelay], a
-    ld a, [$ffff]
-    res 2, a
-    ld [$ffff], a
-    ldh a, [$ff0f]
-    res 2, a
-    ldh [$ff0f], a
-    ret
-
-ClipTimerOn:
-    ; The CGB timer follows CPU speed. TAC clock 00 is 4096 or 8192 Hz.
-    ldh a, [$ff4d]
-    bit 7, a
-    ld a, 256 - 16
-    jr z, .reload
-    ld a, 256 - 32
-.reload:
-    ldh [$ff06], a
-    ldh [$ff05], a
-    ld a, 4
-    ldh [$ff07], a
-    ret
+    jp AudioTimerRefresh
 
 ; A = priority, D = duplicated channel mask, BC:HL = checked packet stream.
 gbc_sound_play:
@@ -109,16 +85,9 @@ gbc_sound_play:
     ld a, 1
     ld [wEffectFrames], a
     ld [wClipDelay], a
-    ldh a, [$ff0f]
-    res 2, a
-    ldh [$ff0f], a
-    call ClipTimerOn
-IF DEF(PARALLAX)
+    call AudioTimerRefresh
     ld a, [$ffff]
-    or 5
-ELSE
-    ld a, 5
-ENDC
+    set 0, a
     ld [$ffff], a
     ei
     ret
@@ -222,12 +191,13 @@ ClipRelease:
     ld a, [wMusicPan]
     jp MusicPan
 
-ClipInterrupt:
-    push af
-    push hl
+ClipStep:
     ld hl, wClipDelay
+    ld a, [hl]
+    or a
+    ret z
     dec [hl]
-    jr nz, .done
+    ret nz
     push bc
     push de
 IF DEF(PARALLAX)
@@ -259,6 +229,11 @@ IF DEF(PARALLAX)
     ld a, [wClipDelay]
     or a
     jr nz, .restore
+IF DEF(TIMER_MUSIC)
+    ld a, [wMusicRate]
+    or a
+    jr nz, .restore
+ENDC
     res 2, b
     ld a, [wMusicActive]
     or a
@@ -270,10 +245,7 @@ IF DEF(PARALLAX)
 ENDC
     pop de
     pop bc
-.done:
-    pop hl
-    pop af
-    reti
+    ret
 
 IF DEF(BANKED)
 ClipSelect:

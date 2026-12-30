@@ -26,7 +26,10 @@ def convert(source: Path, namespace: str, *, convert_speed=True) -> tuple[str, d
             song = read_mod(data, convert_speed=convert_speed)
         else:
             raise CompileError("expected a .uge or .mod music file")
-        binary, frames = render(song)
+        binary, ticks = render(song)
+        # One display frame spans 70224 base clocks and TIMA counts every
+        # 1024 base clocks. Report wall time separately from tracker ticks.
+        frames = round(ticks * song.timer_divisor * 1024 / 70224) if song.timer_divisor else ticks
     except (CompileError, OSError) as exc:
         raise CompileError(f"{source.name}: {exc}") from exc
     module = f"""{GENERATED}
@@ -41,6 +44,8 @@ pub fn play(looping: u8) needs {{ gbc.Console }} {{
         "title": song.title,
         "format": song.format,
         "frames": frames,
+        "ticks": ticks,
+        "timer_divider": 256 - song.timer_divisor if song.timer_divisor else None,
         "bytes": len(binary),
         "warnings": song.warnings,
     }

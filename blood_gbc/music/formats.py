@@ -47,6 +47,7 @@ class Song:
     orders: list[tuple[int, ...]] = field(default_factory=list)
     speed: int = 6
     convert_speed: bool = False
+    timer_divisor: int = 0
     warnings: list[str] = field(default_factory=list)
 
     def warn(self, message):
@@ -160,7 +161,11 @@ def read_uge(data: bytes) -> Song:
     if version >= 6:
         timer, divider = r.byte(), r.word()
         if timer:
-            song.warn(f"UGE timer divider {divider} uses the display VBlank clock")
+            if divider > 240:
+                raise CompileError(
+                    f"UGE timer divider {divider} exceeds the 256 Hz player limit (0..240)"
+                )
+            song.timer_divisor = 256 - divider
     count = r.word()
     if not 1 <= count <= 4096:
         raise CompileError("expected 1..4096 UGE patterns")
@@ -212,11 +217,6 @@ def sin(cycles):
     return math.sin(math.tau * cycles)
 
 
-# MOD-only effects retained until playback order is known.
-MOD_PAN = 16
-MOD_TEMPO = 17
-
-
 def mod_cell(data, channel, song):
     a, b, c, param = data
     period = (a & 15) * 256 + b
@@ -232,28 +232,12 @@ def mod_cell(data, channel, song):
                 f"MOD channel {channel + 1} expects instruments {low}..{high}, using the first slot for out-of-range instruments"
             )
             instrument = low
-    if effect in (5, 6, 7, 8, 9):
-        song.warn(f"MOD effect {effect:X} is unsupported")
-        effect = param = 0
-    elif effect == 11:
-        param += 1
-    elif effect == 12:
-        if param:
-            param = min(15, param * 15 // 64)
-        else:
-            effect = 14
-    elif effect == 13:
-        param = (param >> 4) * 10 + (param & 15) + 1
-    elif effect == 14:
-        sub = param >> 4
-        if sub not in (8, 12, 13):
-            song.warn(f"MOD extended effect E{sub:X} is unsupported")
-            effect = param = 0
-        else:
-            effect = {8: MOD_PAN, 12: 14, 13: 7}[sub]
-            param &= 15
-    elif effect == 15 and param >= 32:
-        effect = MOD_TEMPO
+    # Preserve the native command bytes. The two formats assign different
+    # meanings and timing to most effects, even those with the same number.
+    if effect == 9:
+        song.warn("MOD effect 9 needs sample playback, which GBT instruments do not use")
+    if effect == 14 and param >> 4 in (0, 15):
+        song.warn(f"MOD extended effect E{param >> 4:X} requires an Amiga filter or sample data")
     return Cell(note, instrument, effect, param)
 
 

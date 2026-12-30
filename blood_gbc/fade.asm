@@ -43,7 +43,7 @@ ENDC
     jr z, .upload
 .wait:
     call WaitBlank
-IF DEF(SOUND_CLIPS) || DEF(PARALLAX)
+IF DEF(AUDIO_TIMER) || DEF(PARALLAX)
     ; A long timer packet can straddle the start of VBlank. Leave at
     ; least seven scanlines for the 128 writes even at single CPU speed.
     ldh a, [rLY]

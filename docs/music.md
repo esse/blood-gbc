@@ -33,7 +33,7 @@ Build with `blood-gbc build sound-check --mbc5` and play with `pyboy build/sound
 
 ## Import from GB Studio
 
-Keep music assets and their metadata with the project. Each referenced track becomes one `trackN.blood` module, even when several scenes play it. The `music` entries of `import.json` identify the source ID, module, title, format, duration in display frames, compiled byte count and warnings.
+Keep music assets and their metadata with the project. Each referenced track becomes one `trackN.blood` module, even when several scenes play it. The `music` entries of `import.json` identify the source ID, module, title, format, duration in display frames, player ticks, timer divider, compiled byte count and warnings. For a timer-based track the frame count is a wall-time estimate.
 
 | GB Studio command | Cartridge behavior |
 | --- | --- |
@@ -73,15 +73,52 @@ The [clip player](../blood_gbc/clips.asm) reserves the [hardware timer](https://
 
 ## Formats and conversion
 
-* [UGE](https://www.gbstudio.dev/docs/assets/music/music-huge/) versions 0–6 use pulse 1, pulse 2, wave and noise instruments. Conversion reads per-channel pattern orders, lengths, envelopes, sweep, duty, wave RAM, noise width and instrument pitch steps. It handles arpeggios, pitch slides, tone portamento, vibrato, master volume, cues, note delay, panning, duty changes, volume slide, order jumps, volume, pattern breaks, cuts and speed changes. [Effect 9](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/components/music/helpers/hUGEDriver/hUGEDriver.asm#L764) selects pulse duty on channels 1 and 2, a 0–15 waveform on channel 3 and the noise counter mode on channel 4. Subpatterns support pitch offsets, jumps, arpeggio, master volume, panning, effect 9, volume changes and slides, immediate cuts and cues. Other subpattern effects warn. Timer-driven songs use VBlank timing and warn.
-* [Four-channel GBT MOD](https://www.gbstudio.dev/docs/assets/music/music-gbt/) uses 31 instrument slots. Pulse instruments use slots 1–4, wave instruments 8–15 and noise instruments 16–31. MOD sample bytes are ignored. Wave and noise timbres are approximations. Speed converts from 50 Hz to the display rate by default. Use `--no-speed-conversion` or the asset setting `disableSpeedConversion` to retain tick counts. Common pitch, pan, volume, delay, cut, jump, break, speed and tempo effects are translated. Unsupported effects warn.
+### UGE
 
-The compiler simulates one pass until an order and row repeat. That point is the loop target. A sustained note or an effect carried into a loop can differ from a tracker that keeps interpreting rows indefinitely. Mixing, hardware pitch quantization, retriggering and instrument macros can differ from hUGEDriver and GBT Player. The converter limits source files to 16 MiB, expanded tracks to two hours and encoded register data to 2 MiB per track. The ROM limit still applies.
+[UGE](https://www.gbstudio.dev/docs/assets/music/music-huge/) versions 0–6 use two pulse voices, a wave voice and noise. The converter reads each channel’s order list, instrument lengths, envelopes, sweep, duty, wave RAM, noise width, legacy noise offsets and instrument subpatterns. A note with no instrument changes pitch without restarting the instrument.
 
-## Native player
+| Command | Behavior |
+| --- | --- |
+| `0xy`, `1xx`, `2xx`, `3xx`, `4xy` | Arpeggio, slides up and down, tone portamento and vibrato. Arpeggio and vibrato follow the wrapping eight-bit counter across rows. |
+| `5xx`, `6xx`, `7xx`, `8xx` | Master volume, routine cue 0–3, delayed trigger and stereo routing. A delayed instrument loads at row start. |
+| [`9xx`](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/components/music/helpers/hUGEDriver/hUGEDriver.asm#L764) | Pulse duty and length on channels 1 and 2, waveform 0–15 on channel 3, noise counter mode on channel 4. |
+| `Axy`, `Cxy`, `Exx` | Apply a volume slide on the first tick, set level and envelope, or cut the note at the selected tick. Wave levels use the four NR32 settings. |
+| `Bxx`, `Dxx`, `Fxx` | One-based order jump, one-based row break and ticks per row. `F00` lasts 256 ticks. |
 
-The generated Blood literal encodes a compact sequence of timed writes. The compiler checks the packet lengths, loop point and permitted audio registers, decodes the literal and places the bytes directly in ROM. No song buffer is allocated on the heap. Under MBC5 the linker can split the stream at packet boundaries, including across the ninth bank bit.
+Instrument steps run after the channel’s row effect on each tick. They can apply note offsets, jump within the table, slide pitch or volume, change the waveform, set routing, issue a cue or change the song position and speed. Use `E00` for an immediate subpattern cut. A delayed trigger inside a subpattern produces a warning. Keep pitch offsets within the 72-note range. At its limits the converter clamps pitch to the hardware range.
 
-The [player](../blood_gbc/music.asm) uses ten bytes at `$C0F0–$C0F9`. Its VBlank interrupt preserves the program's registers and ROM bank. Sprite DMA and scrolling have priority. There are no VBlanks while the LCD is disabled, so a long scene upload pauses the sequence. A game must enable the screen with `present()`. Use `music_active()` to poll playback and `music_cues()` to consume the pending routine mask from Blood. `music_channels(15)` enables all four voices. The existing `pulse` and `noise` effects share channels 2 and 4 with the tracker and can replace a note until the next trigger. `silence()` also stops music.
+A normal track runs at one tick per VBlank. For [timer-based tempo](https://eldred.fr/fortISSimO/rgbds.html), the UGE 6 divider selects `4096 / (256 - divider)` ticks per second. Dividers 0–240 cover 16–256 Hz. A higher value fails conversion. The [timer handler](../blood_gbc/audio_timer.asm) shares the clip player’s 256 Hz clock and accumulates the fractional tick phase in two bytes at `$C2F8–$C2F9`. For example, a divider of 211 alternates two- and three-interrupt intervals to average about 91 Hz. A timer-driven song can continue with the LCD off. Interrupt latency and very dense register updates can affect timing.
 
-The [emulator tests](../tests/test_music.py) capture stereo samples, check an isolated voice against its expected frequency, measure [waveform changes](../tests/test_timbre.py), verify silence after stop and run a multi-bank stream while Blood is busy without presenting frames.
+### Four-channel MOD
+
+[GBT MOD](https://www.gbstudio.dev/docs/assets/music/music-gbt/) uses 31 instrument slots. Pulse instruments use slots 1–4, wave instruments 8–15 and noise instruments 16–31. MOD sample bytes are ignored. Wave and noise timbres are approximations. The interpreter retains 0–64 volume and Amiga periods while applying effects, then maps each update to Game Boy hardware.
+
+| Command | Behavior |
+| --- | --- |
+| `0`–`4` | Arpeggio, slides up and down, tone portamento and vibrato. |
+| `5`, `6`, `7`, `8` | Portamento or vibrato with a volume slide, tremolo, and stereo routing. Continuous pan becomes left, center or right. |
+| `A`–`D`, `F` | Volume slide, order jump, volume, decimal row break, and speed or BPM. |
+| `E1`–`E5`, `E7`, `E8` | Fine pitch slides, glissando, vibrato shape, finetune, tremolo shape and panning. |
+| `E6`, `E9`–`EE` | Counted pattern loop, retrigger, fine volume up and down, note cut, note delay and pattern delay. |
+
+Effects run on the original MOD ticks. The converter carries fractional frame time between rows when converting 50 Hz to the display rate. Use `--no-speed-conversion` or the asset setting `disableSpeedConversion` to retain tick counts at 125 BPM. Use `--strict` to reject sample offsets, Amiga filters and sample inversion, which all produce warnings.
+
+## Loops and the native player
+
+The first repeated position after counted loops marks the end of one-shot playback. For a looping track the compiler follows subsequent passes until the channel, effect and timing state repeats. It drops byte-identical passes. This allows a note carried into a loop to keep fading, for example. An unusually long or nonrepeating state cycle produces a warning and repeats the last complete pass. The converter limits source files to 16 MiB, expanded tracks to two hours and encoded register data to 2 MiB per track. The ROM limit still applies.
+
+The generated Blood literal encodes a compact sequence of timed writes. The compiler checks packet lengths, loop and stop boundaries, timer rates and permitted registers before placing data in ROM. Existing `BGM1` modules still work. `BGM2` adds a first-pass end offset and clock divisor when needed. No song buffer is allocated on the heap. Under MBC5 the linker can split the stream at packet boundaries, including across the ninth bank bit.
+
+The [player](../blood_gbc/music.asm) uses ten bytes at `$C0F0–$C0F9`. Interrupts preserve registers and the ROM bank. Sprite DMA and scrolling have priority. A VBlank-driven sequence needs a screen enabled with `present()` and pauses during long LCD-off uploads. Use `music_active()` to poll playback and `music_cues()` to consume the pending routine mask from Blood. `music_channels(15)` enables all four voices. The direct `pulse` and `noise` effects share channels 2 and 4 with the tracker and can replace a note until the next trigger. `silence()` also stops music.
+
+## Verify the conversion
+
+The [emulator tests](../tests/test_music.py) capture stereo samples, check an isolated voice against its expected frequency, measure [waveform changes](../tests/test_timbre.py), verify silence after stop and run a multi-bank stream while Blood is busy. The [clock tests](../tests/test_audio_timer.py) cover shared timer ownership, CPU speed changes and a fade sustained across a loop. If libopenmpt is installed, [MOD checks](../tests/test_openmpt.py) compare the duration of original control sequences against its interpreter.
+
+For a separate [hUGEDriver comparison](../tests/check_huge.py), point the following command at a local copy of the [GB Studio driver directory](https://github.com/chrismaltby/gb-studio/tree/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/components/music/helpers/hUGEDriver).
+
+```sh
+.venv/bin/python tests/check_huge.py /path/to/hUGEDriver
+```
+
+The check assembles the supplied driver in a temporary cartridge, steps original test patterns in PyBoy and compares pulse pitch, envelope, panning and master volume tick by tick. This covers all 72 notes and a counter wrap. It does not establish exact sound or effect parity for every instrument and tracker version.

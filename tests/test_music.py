@@ -63,7 +63,9 @@ def test_order_tempo_note_delay_panning_cut_and_macro():
     ticks = timeline(data)
     # Jump to pattern 2 and break into its second row, then jump back to its first.
     assert frames == 16
-    assert ticks[0] == {0x24: 0x42, 0x25: 0xF1}
+    # The instrument is installed immediately. Only the trigger is delayed.
+    assert ticks[0] == {0x10: 0, 0x11: 128, 0x12: 192, 0x24: 0x42, 0x25: 0xF1}
+    assert 0x14 not in ticks[1]
     assert ticks[2][0x14] & 128
     assert ticks[3][0x13] != ticks[2][0x13]
     assert ticks[5][0x12] == 0
@@ -94,7 +96,8 @@ def test_volume_pitch_and_mod_conversion():
     assert ticks[0][0x12] == 0x98 and ticks[0][0x16] == 64
     assert ticks[4][0x13] == (ticks[0][0x13] + 3) % 256
     assert ticks[4][0x18] == (ticks[0][0x18] - 4) % 256
-    assert ticks[7][0x13] == (ticks[5][0x13] + 7) % 256 and ticks[7][0x17] == 0xB0
+    assert ticks[7][0x13] == (ticks[5][0x13] + 7) % 256 and ticks[6][0x17] == 0xB0
+    assert 0x17 not in ticks[7]
     assert ticks[10][0x13] == (ticks[9][0x13] + 4) % 256
     assert ticks[10][0x18] != ticks[11][0x18]
 
@@ -119,9 +122,11 @@ def test_untrusted_music_cannot_write_other_io(body):
 def test_music_cli_and_invalid_data(tmp_path, capsys):
     source = tmp_path / "staff.uge"
     dest = source.with_suffix(".blood")
-    source.write_bytes(uge(ROWS, timer=True))
+    source.write_bytes(uge(ROWS, timer=True, divider=241))
     assert main(["music", str(source), "--strict"]) == 1
-    assert not dest.exists() and "VBlank" in capsys.readouterr().err
+    assert not dest.exists() and "256 Hz" in capsys.readouterr().err
+    source.write_bytes(uge(ROWS, timer=True))
+    assert main(["music", str(source), "--strict"]) == 0
     source.write_bytes(uge(ROWS))
     assert main(["music", str(source)]) == 0
     assert "game.music.play(1)" in capsys.readouterr().out

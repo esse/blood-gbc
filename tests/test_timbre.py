@@ -79,7 +79,8 @@ def test_subpatterns_change_timbre_levels_pan_and_volume():
     assert frames[2][0x13] == frames[1][0x13] != frames[0][0x13]
     assert frames[3] == {0x24: 0x52}
     assert frames[4] == {0x25: 0x41}
-    assert frames[5] == {0x12: 0, 0x1A: 0, 0x21: 0}
+    # The driver cuts the wave through NR32 so Cxy can restore the level.
+    assert frames[5] == {0x12: 0, 0x1C: 0, 0x21: 0}
 
 
 @pytest.fixture(scope="module")
@@ -150,3 +151,11 @@ def test_libretro_waveform_swap(cart, core_path):
             e.audio.clear()
             e.advance(24)
             verify_pitch(np.frombuffer(bytes(e.audio), dtype=np.int16)[::2], hz, 32768)
+
+
+def test_waveform_macro_during_delayed_first_trigger():
+    song = read_uge(uge({0: {2: (33, 1, 7, 2)}}, waves=WAVES))
+    song.instruments[1, 1] = replace(song.instruments[1, 1], macro=(Step(None, 0, 9, 1),))
+    frames = timeline(render(song)[0])
+    assert frames[0][0x34] == 255 and 0x1E not in frames[0]
+    assert frames[2][0x1E] & 128

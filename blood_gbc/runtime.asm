@@ -60,10 +60,15 @@ IF DEF(PARALLAX)
     ldh [hBandStage], a
     ldh [rSTAT], a
 ENDC
-IF DEF(SOUND_CLIPS)
+IF DEF(AUDIO_TIMER)
     ; WaitBlank may run before the first WRAM clear.
     ldh [$ff07], a
+IF DEF(SOUND_CLIPS)
     ld [wClipDelay], a
+ENDC
+IF DEF(TIMER_MUSIC)
+    ld [wMusicRate], a
+ENDC
 ENDC
     call gbc_screen_off
     ; Select WRAM bank 1 and clear the OAM mirror, mailbox and debug page.
@@ -245,7 +250,7 @@ hDMA: ds DmaEnd - DmaCode
 POPS
 
 WaitBlank:
-IF DEF(SOUND_CLIPS) || DEF(PARALLAX)
+IF DEF(AUDIO_TIMER) || DEF(PARALLAX)
     ; Leave the timer and scanline interrupt running until the next refresh.
     ; Mask VBlank until the caller has published OAM or disabled the LCD.
     ld a, [$ffff]
@@ -321,10 +326,10 @@ gbc_double_speed:
     ldh [$ff4d], a
     stop
     nop
-IF DEF(SOUND_CLIPS)
-    ld a, [wClipDelay]
-    or a
-    call nz, ClipTimerOn
+IF DEF(AUDIO_TIMER)
+    ldh a, [$ff07]
+    bit 2, a
+    call nz, AudioTimerOn
 ENDC
     pop af
     ld [$ffff], a
@@ -442,7 +447,7 @@ IF DEF(PARALLAX)
 .check\@:
     di
 ELSE
-IF DEF(SOUND_CLIPS)
+IF DEF(AUDIO_TIMER)
     di
 ENDC
 .wait\@:
@@ -453,7 +458,7 @@ ENDC
 ENDM
 
 MACRO END_VRAM
-IF DEF(SOUND_CLIPS) || DEF(PARALLAX)
+IF DEF(AUDIO_TIMER) || DEF(PARALLAX)
     ei
 ENDC
 ENDM
