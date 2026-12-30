@@ -65,14 +65,19 @@ def buttons(args):
     return " | ".join(f"gbc.{BUTTONS[i].upper()}" for i in button_indexes(args))
 
 
-def sound_effect(args):
+def sound_effect(project, args):
     kind = args.get("type") or "beep"
-    if kind not in ("beep", "crash", "tone"):
-        raise Unsupported(f"external sound asset {kind!r}")
     priority = args.get("priority", "medium")
     levels = ("low", "medium", "high")
     if priority not in levels:
         raise Unsupported(f"unknown sound priority {priority!r}")
+    if kind not in ("beep", "crash", "tone"):
+        if not isinstance(kind, str) or kind not in project.assets["sound"]:
+            raise CompileError(f"missing external sound asset {kind!r}")
+        slot = number(args.get("effect") or 0, "FX HAMMER effect", 59)
+        clips = project.clips
+        name = clips.setdefault((kind, slot), f"sound{len(clips)}")
+        return [f"game.{name}.play({levels.index(priority)})"]
     seconds = args.get("duration", 0.5)
     if type(seconds) not in (int, float) or not 0 <= seconds <= 4.25:
         raise Unsupported("sound duration must be in 0..4.25 seconds")
@@ -403,7 +408,7 @@ class Events:
         if cmd == "EVENT_LAUNCH_PROJECTILE":
             return shots.launch(self, args)
         if cmd == "EVENT_SOUND_PLAY_EFFECT":
-            return sound_effect(args)
+            return sound_effect(self.project, args)
         if cmd in ("EVENT_SET_INPUT_SCRIPT", "EVENT_REMOVE_INPUT_SCRIPT"):
             return self.input_script(cmd, args, children, depth)
         if cmd in ("EVENT_ENGINE_FIELD_SET", "EVENT_ENGINE_FIELD_STORE"):

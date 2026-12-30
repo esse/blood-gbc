@@ -1,15 +1,15 @@
-# Tracker music on Game Boy Color
+# Tracker music and sound effects on Game Boy Color
 
 An imported scene can play a saved [GB Studio music track](https://www.gbstudio.dev/docs/assets/music/) through the four hardware voices. You can also compile a track for a hand-written Blood game.
 
 ## Add a track to a Blood package
 
-Start in the repository after `make setup`. Use a tracker file you created or have permission to use.
+Start in the repository after `make setup`. This example uses [Aerogram](../samples/sky-relay/plugins/Relay/music/aerogram.uge), the original score for [Sky Relay](../samples/sky-relay/README.md).
 
 ```sh
 source .venv/bin/activate
 blood-gbc new sound-check
-blood-gbc music path/to/track.uge -o sound-check/song.blood --namespace game.song
+blood-gbc music samples/sky-relay/plugins/Relay/music/aerogram.uge -o sound-check/song.blood --namespace game.song
 ```
 
 Replace the starter's `main.blood` with the following code.
@@ -46,11 +46,30 @@ Playback continues through dialogue, menus and busy game code. Script callbacks 
 
 ## Sound effects
 
-`EVENT_SOUND_PLAY_EFFECT` accepts the built-in beep, crash and tone effects. Tone frequency is in Hz and beep pitch runs from 1 to 8. Duration is in seconds up to 4.25. The optional wait pauses the script for that many display frames. Custom sound files produce an import warning.
+`EVENT_SOUND_PLAY_EFFECT` accepts the built-in beep, crash and tone effects. Tone frequency is in Hz and beep pitch runs from 1 to 8. Duration is in seconds up to 4.25. The optional wait pauses the script for that many display frames.
 
 From Blood, `gbc.Console.effect(1, 1849, 30, 1)` borrows pulse 1 for 30 VBlanks. The second argument is a hardware period from 0 to 2047, or the noise polynomial byte for channel 4. A single effect can play at a time. Priority 2 wins over 1 and 0, and a new effect wins a tie.
 
 The [effect player](../blood_gbc/effects.asm) reserves 24 bytes at `$C0D8–$C0EF` in programs that use it. It keeps a copy of the tracker's latest voice settings while the effect owns the channel. The sequencer advances normally. On release the tracker voice is retriggered with those settings, which can restart an envelope. A new song or `silence()` cancels any timed effect. The [audio tests](../tests/test_effects.py) measure the pulse frequency before, during and after the interruption in PyBoy, mGBA and Gambatte.
+
+### Play a sound file
+
+Use a [GB Studio sound asset](https://www.gbstudio.dev/docs/assets/sound-effects/) as the event's `type`. The importer finds sound IDs in the project and in plugin packs, and converts only the requested effects. It records the format, duration in timer ticks, channel mask and byte count in `import.json` under `sounds`. A file effect starts asynchronously and shares the same priority rules as the built-in effects. Its duration comes from the file.
+
+In a Blood project, generate a module for each effect and call `game.radio.play(1)` to start the radio sound at medium priority.
+
+```sh
+blood-gbc sound samples/sky-relay/plugins/Relay/sounds/radio.wav \
+  --namespace game.radio -o sound-check/radio.blood --strict
+```
+
+| Source | Conversion |
+| --- | --- |
+| `.wav` | Mono or stereo 8, 16, 24 or 32-bit integer PCM up to 384 kHz and 60 seconds. Channels are averaged and resampled to 8192 Hz. The wave channel plays four-bit samples in blocks of 32. Each second costs 4608 ROM bytes plus bank links. |
+| `.vgm`, `.vgz` | [VGM 1.61 or later](https://github.com/vgmrips/vgmplay-legacy/blob/master/VGMPlay/vgmspec171.txt) with Game Boy writes (`B3`), waits (`61`, `62`, `63`, `70–7F`) and end (`66`). Waits round against the cumulative time. Plays once. Loops and nonstandard master volume produce warnings. Commands for other chips are rejected. |
+| FX HAMMER `.sav` | Select a populated slot from 0 to 59 with `--effect` or the event's `effect` field. The default is slot 0. A slot can use pulse 2, noise or both, with stereo routing. |
+
+The [clip player](../blood_gbc/clips.asm) reserves the [hardware timer](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html) at 256 Hz. The reload value adjusts to the CGB CPU speed. It saves the ROM bank, writes only the borrowed voices and restores tracker settings and wave RAM when finished. Timing is quantized to one tick and can vary around sprite DMA and interrupt handling. A clip can continue during a scene upload. The compiler caps files at 16 MiB including decompressed VGM data, encoded streams at 2 MiB, and playback at ten minutes. The [clip tests](../tests/test_clips.py) measure pitch, stereo routing, priority, restoration and bank switching.
 
 ## Formats and conversion
 

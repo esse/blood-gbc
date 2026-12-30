@@ -74,6 +74,16 @@ MusicPan:
 IF DEF(EFFECTS)
     ld c, a
     ld a, [wEffectMask]
+IF DEF(SOUND_CLIPS)
+    cpl
+    and c
+    ld c, a
+    push hl
+    ld hl, wEffectMask
+    ld a, [wClipPan]
+    and [hl]
+    pop hl
+ENDC
     or c
 ENDC
     ldh [$ff25], a
@@ -117,6 +127,11 @@ ENDC
 MusicInterrupt:
     push af
     push hl
+IF DEF(SOUND_CLIPS)
+    ld a, [wClipDelay]
+    or a
+    jr nz, .track
+ENDC
 IF DEF(EFFECTS)
     ld hl, wEffectFrames
     ld a, [hl]

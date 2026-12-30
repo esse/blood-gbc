@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .. import CompileError
 from ..driver import new_project
-from ..music import convert
+from ..music import convert, sound
 from .emit import Room, main_module
 from .engines import controller_module
 from .project import load
@@ -60,6 +60,15 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                 tracks[key] = {"file": filename, **track}
                 for warning in track["warnings"]:
                     project.warn(f"{where}: {warning}")
+            sounds = []
+            for (key, slot), module in project.clips.items():
+                where = f"sound {key!r}"
+                text, clip = sound.convert(project.asset_path("sound", key), f"game.{module}", slot)
+                filename = module + ".blood"
+                (stage / filename).write_text(text)
+                sounds.append({"id": key, "effect": slot, "file": filename, **clip})
+                for warning in clip["warnings"]:
+                    project.warn(f"{where}: {warning}")
             where = "start settings"
             if project.modes != {"TOPDOWN"}:
                 (stage / "controllers.blood").write_text(controller_module(project))
@@ -86,6 +95,7 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
             "variables": project.variables,
             "arrays": project.arrays,
             "music": tracks,
+            "sounds": sounds,
             "plugins": project.plugins.inventory,
             "constants": {
                 key: item.get("value") for key, item in project.assets["constant"].items()

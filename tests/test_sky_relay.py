@@ -19,6 +19,8 @@ def relay(tmp_path_factory):
     assert not report["warnings"]
     assert report["plugins"]["Relay"]["events"] == {"EVENT_RELAY_PING": "javascript"}
     assert report["plugins"]["Relay"]["assets"]["music"] == ["aerogram"]
+    assert report["plugins"]["Relay"]["assets"]["sound"] == ["radio"]
+    assert report["sounds"][0]["format"] == "WAV" and report["sounds"][0]["ticks"] == 96
     music = report["music"]["aerogram"]
     assert music["format"] == "UGE 6" and music["frames"] == 896
     assert [s["engine"] for s in report["scenes"]] == [
@@ -63,8 +65,19 @@ def play(advance, read):
     assert jump[17] == 0 and 40 < jump[10] < 65
     assert press(104, "right", wait=42)[0] == 3
     yield "chart"
-    press(20, "up", wait=6)
-    assert press(42, "right", wait=6)[:3] == [3, 14, 6]
+    # The host can deliver an edge on either side of the joypad poll.
+    # Aim at the same pixel in each core using only directional input.
+    for offset, target, ticks, key, reverse in (
+        (10, 48, 20, "up", "down"),
+        (8, 116, 42, "right", "left"),
+    ):
+        pos = press(ticks, key, wait=6)[offset]
+        assert abs(pos - target) <= 2
+        if pos != target:
+            forward = (pos > target) == (key == "up")
+            pos = press(1, key if forward else reverse, wait=6)[offset]
+        assert pos == target
+    assert read(0x100, 3) == [3, 14, 6]
     yield "hover"
     flight = press(4, "a", wait=32)
     assert flight[0] == 4 and flight[16] == 5 and flight[5] == 0

@@ -12,12 +12,21 @@ ASSERT wEffectEnd <= $c0f0
 POPS
 
 EffectReset:
+IF DEF(SOUND_CLIPS)
+    call ClipTimerOff
+    ld hl, wClipWave
+    ld bc, 16
+    call Clear
+ENDC
     ld hl, wEffectFrames
     ld bc, wEffectEnd - wEffectFrames
     jp Clear
 
 ; Called for validated APU writes, C = register, A = value. Preserve BC, HL.
 EffectWrite:
+IF DEF(SOUND_CLIPS)
+    jp ClipShadow
+ELSE
     ld d, a
     ld a, c
     cp $15
@@ -44,10 +53,16 @@ EffectWrite:
     ldh [c], a
     ret
 
+ENDC
+
 ; The hardware frequency registers are write-only. Replay the latest
 ; shadow, retriggering only after the envelope and pitch are in place.
 EffectRelease:
     ld a, [wEffectBase]
+IF DEF(SOUND_CLIPS)
+    or a
+    jp z, ClipRelease
+ENDC
     ld c, a
     xor a
     ld [wEffectFrames], a
@@ -159,6 +174,10 @@ gbc_effect:
     ld a, $88
 .route:
     ld [wEffectMask], a
+IF DEF(SOUND_CLIPS)
+    ld a, $ff
+    ld [wClipPan], a
+ENDC
     ld a, [wMusicPan]
     call MusicPan
 .done:

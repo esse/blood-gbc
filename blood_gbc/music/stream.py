@@ -1,4 +1,4 @@
-"""Checked, relocatable register packets for the VBlank player."""
+"""Checked, relocatable register packets for the cartridge audio players."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def decode(data: bytes) -> bytes:
     try:
         return base64.b64decode(data, validate=True)
     except binascii.Error as err:
-        raise CompileError("expected an encoded Blood music stream") from err
+        raise CompileError("expected an encoded Blood audio stream") from err
 
 
 def packets(data: bytes):
@@ -68,6 +68,10 @@ def packets(data: bytes):
 
 
 def assemble(name: str, data: bytes, banked: bool) -> list[str]:
+    return assemble_packets(name, packets(data), banked, loop=True)
+
+
+def assemble_packets(name, blocks, banked, *, loop=False):
     """Split only between packets, keeping every far jump in the preceding bank."""
     lines = []
     section = 0
@@ -83,7 +87,7 @@ def assemble(name: str, data: bytes, banked: bool) -> list[str]:
     begin(name)
     chunk = bytearray()
     used = 0
-    for at_loop, packet in packets(data):
+    for at_loop, packet in blocks:
         if banked and used + len(packet) > 8192:
             section += 1
             label = f"{name}_Part{section}"
@@ -99,5 +103,8 @@ def assemble(name: str, data: bytes, banked: bool) -> list[str]:
         chunk.extend(packet)
         used += len(packet)
     lines.extend(data_lines(chunk))
-    transfer(f"{name}_Loop", False)
+    if loop:
+        transfer(f"{name}_Loop", False)
+    else:
+        lines.append("    db 0, 0")
     return lines

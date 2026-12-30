@@ -21,6 +21,7 @@ ASSET_DIRS = {
     "sprite": "sprites",
     "tileset": "tilesets",
     "music": "music",
+    "sound": "sounds",
 }
 # Lookup names in the embedded format and folder names under assets/.
 COLLECTIONS = {
@@ -35,6 +36,7 @@ COLLECTIONS = {
     "variable": "variables",
     "constant": "constants",
     "music": "music",
+    "sound": "sounds",
 }
 
 
@@ -140,6 +142,7 @@ class Project:
     arrays: dict[str, dict] = field(default_factory=dict)
     images: dict = field(default_factory=dict)
     tracks: dict[str, str] = field(default_factory=dict)
+    clips: dict[tuple[str, int], str] = field(default_factory=dict)
     routines: list[tuple[int, str]] = field(default_factory=list)
     inputs: list[tuple[list[int], str]] = field(default_factory=list)
     input_events: bool = False

@@ -27,7 +27,7 @@ make sky-relay
 
 ## Look inside
 
-The [project](project.gbsproj) uses split resources. The [Relay plugin](plugins/Relay/plugin.json) supplies the spark and beacon sprites, the [Aerogram score](plugins/Relay/music/aerogram.uge) and [Relay ping](plugins/Relay/events/eventRelayPing.js). Each hit invokes the plugin to add a point and briefly borrow pulse channel 1 for a tone. The score continues under the effect.
+The [project](project.gbsproj) uses split resources. The [Relay plugin](plugins/Relay/plugin.json) supplies the spark and beacon sprites, the [Aerogram score](plugins/Relay/music/aerogram.uge), a [radio squelch](plugins/Relay/sounds/radio.wav) for the map lock and [Relay ping](plugins/Relay/events/eventRelayPing.js). Each hit invokes the plugin to add a point and briefly borrow pulse channel 1 for a tone. The score continues under the effect.
 
 To edit the generated Blood game, import once into a fresh directory.
 
@@ -36,4 +36,4 @@ To edit the generated Blood game, import once into a fresh directory.
 .venv/bin/blood-gbc build relay-port --mbc5 --title "SKY RELAY" -o build/relay-port.gbc
 ```
 
-Start with `import.json` for the asset and scene index. The flight scene is in `room4.blood`, the tracker data is in `track0.blood` and the movement and projectile code lives in `controllers.blood` and `projectiles.blood`. The [playthrough test](../../tests/test_sky_relay.py) uses only controller input and compares eleven checkpoints across PyBoy, mGBA and Gambatte.
+Start with `import.json` for the asset and scene index. The flight scene is in `room4.blood`, the tracker data is in `track0.blood`, the radio effect is in `sound0.blood` and the movement and projectile code lives in `controllers.blood` and `projectiles.blood`. The [playthrough test](../../tests/test_sky_relay.py) uses only controller input and compares eleven checkpoints across PyBoy, mGBA and Gambatte.

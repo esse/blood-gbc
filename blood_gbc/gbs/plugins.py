@@ -121,7 +121,7 @@ class Plugins:
             item["plugin"] = name
             # The editor takes the path of a sidecar over any stale filename field.
             filename = Path(*parts[parent + 1 :]).with_suffix("")
-            if filename.suffix.lower() in (".png", ".uge", ".mod"):
+            if filename.suffix.lower() in (".png", ".uge", ".mod", ".wav", ".sav", ".vgm", ".vgz"):
                 item["filename"] = filename.as_posix()
             for existing in resources[kind]:
                 if (

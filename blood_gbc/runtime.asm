@@ -56,6 +56,11 @@ Start:
     ld [$ffff], a
     ldh [$ff0f], a
     ldh [$ff26], a
+IF DEF(SOUND_CLIPS)
+    ; WaitBlank may run before the first WRAM clear.
+    ldh [$ff07], a
+    ld [wClipDelay], a
+ENDC
     call gbc_screen_off
     ; Select WRAM bank 1 and clear the OAM mirror, mailbox and debug page.
     ld a, 1
@@ -229,9 +234,33 @@ hDMA: ds DmaEnd - DmaCode
 POPS
 
 WaitBlank:
+IF DEF(SOUND_CLIPS)
+    ; Leave the timer running while waiting for the next refresh. Mask only
+    ; VBlank until the caller has published OAM or turned the LCD off.
+    ld a, [wClipDelay]
+    or a
+    jr z, .scan
+    ld a, 4
+    ld [$ffff], a
+    ei
+    call .scan
+    di
+    ld a, [wMusicActive]
+    or a
+    jr nz, .enable
+    ld a, [wEffectFrames]
+    or a
+    ret z
+.enable:
+    ld a, [$ffff]
+    set 0, a
+    ld [$ffff], a
+    ret
+ENDC
+.scan:
     ldh a, [rLY]
     cp 144
-    jr nc, WaitBlank
+    jr nc, .scan
 .wait:
     ldh a, [rLY]
     cp 144
@@ -275,6 +304,11 @@ gbc_double_speed:
     ldh [$ff4d], a
     stop
     nop
+IF DEF(SOUND_CLIPS)
+    ld a, [wClipDelay]
+    or a
+    call nz, ClipTimerOn
+ENDC
     pop af
     ld [$ffff], a
 IF DEF(MUSIC)
@@ -377,10 +411,20 @@ gbc_write:
 
 ; Access immediately in mode 0/1, or while LCD is off.
 MACRO WAIT_VRAM
+IF DEF(SOUND_CLIPS)
+    ; A timer interrupt between a STAT check and its write could land in mode 3.
+    di
+ENDC
 .wait\@:
     ldh a, [rSTAT]
     and 2
     jr nz, .wait\@
+ENDM
+
+MACRO END_VRAM
+IF DEF(SOUND_CLIPS)
+    ei
+ENDC
 ENDM
 
 gbc_bg_color:
@@ -399,9 +443,11 @@ Palette:
     WAIT_VRAM
     ld a, [wArgs + 1]
     ldh [c], a
+    END_VRAM
     WAIT_VRAM
     ld a, [wArgs + 2]
     ldh [c], a
+    END_VRAM
     ret
 
 ; Each slice has a zero-extended address and a u32 byte count.
@@ -459,6 +505,7 @@ gbc_tiles:
     WAIT_VRAM
     ld a, [de]
     ld [hli], a
+    END_VRAM
     inc de
     dec bc
     ld a, b
@@ -494,11 +541,13 @@ gbc_cell:
     WAIT_VRAM
     ld a, [wArgs + 2]
     ld [hl], a
+    END_VRAM
     ld a, 1
     ldh [rVBK], a
     WAIT_VRAM
     ld a, [wArgs + 3]
     ld [hl], a
+    END_VRAM
     xor a
     ldh [rVBK], a
     ret
@@ -522,12 +571,14 @@ gbc_text:
     WAIT_VRAM
     ld a, [de]
     ld [hl], a
+    END_VRAM
     inc de
     ld a, 1
     ldh [rVBK], a
     WAIT_VRAM
     ld a, [wArgs + 2]
     ld [hli], a
+    END_VRAM
     xor a
     ldh [rVBK], a
     dec c
@@ -589,12 +640,14 @@ gbc_map:
     WAIT_VRAM
     ld a, [de]
     ld [hl], a
+    END_VRAM
     inc de
     ld a, 1
     ldh [rVBK], a
     WAIT_VRAM
     ld a, [de]
     ld [hli], a
+    END_VRAM
     inc de
     xor a
     ldh [rVBK], a

@@ -135,6 +135,7 @@ SIMPLE = {
     "sceneSwitch": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
     "inputAwait": ("AWAIT_INPUT", "input"),
     "inputScriptRemove": ("REMOVE_INPUT_SCRIPT", "input"),
+    "soundPlay": ("SOUND_PLAY_EFFECT", "type priority effect"),
     "musicPlay": ("MUSIC_PLAY", "musicId loop"),
     "musicStop": ("MUSIC_STOP", ""),
     "engineFieldSetToScriptValue": ("ENGINE_FIELD_SET", "engineFieldKey value"),

@@ -50,6 +50,10 @@ def generate(source, output, namespace, *, check=False, strict=False, convert_sp
     if output.suffix != ".blood":
         raise CompileError("write generated music to a .blood file")
     text, report = convert(source, namespace, convert_speed=convert_speed)
+    return write_module(output, text, report, GENERATED, check, strict)
+
+
+def write_module(output, text, report, marker, check, strict):
     if strict and report["warnings"]:
         raise CompileError("\n".join(report["warnings"]))
     if check:
@@ -57,7 +61,7 @@ def generate(source, output, namespace, *, check=False, strict=False, convert_sp
             raise CompileError(f"{output} needs regeneration")
     else:
         if output.is_symlink() or (
-            output.exists() and not output.read_bytes().startswith((GENERATED + "\n").encode())
+            output.exists() and not output.read_bytes().startswith((marker + "\n").encode())
         ):
             raise CompileError(f"refusing to overwrite hand-written source at {output}")
         output.parent.mkdir(exist_ok=True, parents=True)

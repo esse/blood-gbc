@@ -1,0 +1,8 @@
+{
+  "_resourceType": "sound",
+  "id": "radio",
+  "name": "Radio lock",
+  "symbol": "sound_radio",
+  "filename": "radio.wav",
+  "type": "wav"
+}

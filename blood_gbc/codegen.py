@@ -14,7 +14,7 @@ from .font import font_bytes
 from .heap import generate as generate_heap
 from .heap import heap_call
 from .ir import Layout, callee, display_name, entry_point, load_ir, reachable
-from .music import stream
+from .music import sound, stream
 from .storage import Frame, allocate, memory_sections
 
 # A packed argument buffer is shared with the leaf routines in runtime.asm.
@@ -27,6 +27,7 @@ SCENE_ABI = {
     "gbc_metasprite": "void (i8, i8, i8, ptr, i32)",
 }
 MUSIC_ABI = {
+    "gbc_sound_play": "void (ptr, i32, i8)",
     "gbc_effect": "void (i8, i16, i8, i8)",
     "gbc_music_play": "void (ptr, i32, i8)",
     "gbc_music_stop": "void ()",
@@ -118,6 +119,7 @@ class Lowering(Asm):
         self.music = False
         self.effects = False
         self.tracks = {}
+        self.clips = {}
         self.strings = False
         self.heap = False
         self.floating = False
@@ -363,9 +365,9 @@ class Lowering(Asm):
             self.scenes |= name in SCENE_ABI
             self.double_speed |= name == "gbc_double_speed"
             self.music |= name in MUSIC_ABI
-            self.effects |= name == "gbc_effect"
-            if name == "gbc_music_play":
-                self.play_track(*args)
+            self.effects |= name in ("gbc_effect", "gbc_sound_play")
+            if name in ("gbc_music_play", "gbc_sound_play"):
+                self.play_audio(name, *args)
                 return
             if name.startswith("gbc_save_") and not self.banked:
                 raise CompileError(f"{name} requires --mbc5 for battery-backed RAM")
@@ -407,20 +409,27 @@ class Lowering(Asm):
         else:
             raise CompileError(f"unavailable host function @{name}; use the gbc.Console ABI")
 
-    def play_track(self, source, length, looping):
+    def play_audio(self, name, source, length, option):
+        kind = "sound" if name == "gbc_sound_play" else "music"
         if (
             source.value_kind != llvm.ValueKind.global_variable
             or length.value_kind != llvm.ValueKind.constant_int
         ):
-            raise CompileError("music_play requires a complete, constant music byte literal")
+            raise CompileError(f"{name[4:]} requires a complete, constant {kind} byte literal")
         raw = literal_bytes(self.globals[source.name], stream.MAX_LITERAL + 1)
         size = length.get_constant_value()
         if size > len(raw):
-            raise CompileError("music data exceeds its source literal")
+            raise CompileError(f"{kind} data exceeds its source literal")
         data = stream.decode(raw[:size])
-        label = self.tracks.setdefault(data, f"Track{len(self.tracks)}")
-        self.load(self.value(looping))
-        self.emit(f"ld hl, {label}", f"ld bc, BANK({label})", "call gbc_music_play")
+        if name == "gbc_sound_play":
+            label = self.clips.setdefault(data, f"SoundClip{len(self.clips)}")
+            # assemble_packets validates the voice mask against every write.
+            mask = data[4] if len(data) >= 5 else 0
+            self.emit(f"ld d, {mask * 17}")
+        else:
+            label = self.tracks.setdefault(data, f"Track{len(self.tracks)}")
+        self.load(self.value(option))
+        self.emit(f"ld hl, {label}", f"ld bc, BANK({label})", f"call {name}")
 
     def cast(self, ins, out, arg):
         src = self.value(arg)
@@ -550,6 +559,8 @@ def emit_program(module, functions, layout, banked) -> str:
         asm.lines.extend(data_lines(data))
     for data, label in asm.tracks.items():
         asm.lines.extend(stream.assemble(label, data, banked))
+    for data, label in asm.clips.items():
+        asm.lines.extend(stream.assemble_packets(label, sound.packets(data), banked))
     runtime = Path(__file__).with_name("runtime.asm").read_text()
     if asm.double_speed:
         runtime = "DEF DOUBLE_SPEED EQU 1\n" + runtime
@@ -558,6 +569,10 @@ def emit_program(module, functions, layout, banked) -> str:
     if asm.effects:
         runtime = (
             "DEF EFFECTS EQU 1\n" + runtime + Path(__file__).with_name("effects.asm").read_text()
+        )
+    if asm.clips:
+        runtime = (
+            "DEF SOUND_CLIPS EQU 1\n" + runtime + Path(__file__).with_name("clips.asm").read_text()
         )
     if asm.scenes:
         runtime = (

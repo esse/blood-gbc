@@ -31,6 +31,13 @@ def main(argv=None) -> int:
     music.add_argument("--check", action="store_true", help="check an existing generated module")
     music.add_argument("--strict", action="store_true", help="reject tracker warnings")
     music.add_argument("--no-speed-conversion", action="store_true", help="keep MOD ticks per row")
+    sound = sub.add_parser("sound", help="convert WAV, Game Boy VGM or FX HAMMER to Blood")
+    sound.add_argument("source", type=Path)
+    sound.add_argument("--namespace", default="game.sound", help="Blood module name")
+    sound.add_argument("-o", "--output", type=Path, help="output .blood path")
+    sound.add_argument("--effect", type=int, default=0, help="FX HAMMER slot (0..59)")
+    sound.add_argument("--check", action="store_true", help="check an existing generated module")
+    sound.add_argument("--strict", action="store_true", help="reject sound conversion warnings")
     importer = sub.add_parser("import-gbs", help="convert a GB Studio project to editable Blood")
     importer.add_argument("source", type=Path, help=".gbsproj file or its directory")
     importer.add_argument("directory", type=Path, help="new Blood package directory")
@@ -94,6 +101,24 @@ def main(argv=None) -> int:
             if not args.check:
                 print(
                     f"{output}  {report['frames']} frames, {report['bytes']} bytes  call {args.namespace}.play(1)"
+                )
+        elif args.command == "sound":
+            from .music.sound import generate
+
+            output = args.output or args.source.with_suffix(".blood")
+            report = generate(
+                args.source,
+                output,
+                args.namespace,
+                effect=args.effect,
+                check=args.check,
+                strict=args.strict,
+            )
+            for warning in report["warnings"]:
+                print(f"warning: {warning}", file=sys.stderr)
+            if not args.check:
+                print(
+                    f"{output}  {report['ticks']} ticks, {report['bytes']} bytes  call {args.namespace}.play(1)"
                 )
         elif args.command == "doctor":
             import llvmlite

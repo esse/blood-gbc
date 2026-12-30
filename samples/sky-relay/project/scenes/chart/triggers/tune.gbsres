@@ -15,11 +15,8 @@
       "id": "ev155",
       "command": "EVENT_SOUND_PLAY_EFFECT",
       "args": {
-        "type": "beep",
-        "pitch": 8,
-        "priority": "medium",
-        "duration": 0.13,
-        "wait": false
+        "type": "radio",
+        "priority": "medium"
       }
     },
     {

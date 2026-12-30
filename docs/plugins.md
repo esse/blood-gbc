@@ -8,7 +8,7 @@ Check `port/import.json` for the plugin folders, versions, imported asset IDs, e
 
 An asset pack can be nested, for example `plugins/studio/flight kit/backgrounds/dock.png`. Save the project in GB Studio so the corresponding `.png.gbsres` sidecar and scene references exist. The importer uses the actual relative asset path and the ID from the sidecar. In single-file projects a resource can instead specify `"plugin": "studio/flight kit"` and `"filename": "dock.png"`.
 
-The supported asset folders are `backgrounds`, `sprites`, `tilesets` and `music`. The usual [graphics limits](gb-studio.md) and [tracker formats](music.md) apply. Palette, actor and trigger prefab and custom script resources can also live in plugins. Relative paths cannot contain parent references. Symlinks may not take the importer outside the project.
+The supported asset folders are `backgrounds`, `sprites`, `tilesets`, `music` and `sounds`. The usual [graphics limits](gb-studio.md) and [music and sound formats](music.md) apply. Palette, actor and trigger prefab and custom script resources can also live in plugins. Relative paths cannot contain parent references. Symlinks may not take the importer outside the project.
 
 ## Event plugins
 
@@ -36,7 +36,7 @@ The [translator](../blood_gbc/gbs/event_js.py) uses a JavaScript syntax tree. It
 | Dialogue, script flow and input | `textDialogue`, `waitScriptValue`, `wait` (frames), `compileEvents`, `scriptEnd`, `inputAwait`, `inputScriptSet`, `inputScriptRemove`, `ifInput`, `ifScriptValue`, `ifVariableTrue`, `ifVariableFalse` |
 | Variables | `variableSetToValue`, `variableSetToScriptValue`, `variableCopy`, `variableInc`, `variableDec`, `variableAdd` |
 | World | `actorSetActive`, `actorSetById`, `actorSetDirection`, `actorSetDirectionToScriptValue`, `actorSetPosition`, `actorSetPositionToScriptValues`, `actorShow`, `actorHide`, `sceneSwitch`, `sceneSwitchUsingScriptValues` |
-| Audio and engine | `musicPlay`, `musicStop`, `musicSetMuteMask`, `musicRoutineSet`, `soundStartTone`, `soundPlayBeep`, `soundPlayCrash`, `engineFieldSetToScriptValue`, `engineFieldSetToDefault`, `engineFieldStoreInVariable` |
+| Audio and engine | `musicPlay`, `musicStop`, `musicSetMuteMask`, `musicRoutineSet`, `soundPlay`, `soundStartTone`, `soundPlayBeep`, `soundPlayCrash`, `engineFieldSetToScriptValue`, `engineFieldSetToDefault`, `engineFieldStoreInVariable` |
 
 An unsupported helper, file access or unsupported JavaScript construct in the selected code path rejects that invocation before its helper calls are emitted. Editor labels and unused declarations are ignored. Raw VM instructions, imported functions, arbitrary function calls, assignments, loops and dynamic code are outside this subset. Each module is limited to 256 KiB. Each expansion has a budget of 4,096 translation steps, and the normal 24-level and 16,384-event limits apply to generated scripts.
 

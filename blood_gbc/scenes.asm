@@ -132,12 +132,14 @@ gbc_blit:
     WAIT_VRAM
     ld a, [de]
     ld [hl], a
+    END_VRAM
     inc de
     ld a, 1
     ldh [rVBK], a
     WAIT_VRAM
     ld a, [de]
     ld [hl], a
+    END_VRAM
     inc de
     xor a
     ldh [rVBK], a
@@ -209,11 +211,13 @@ gbc_window:
     ld a, [de]
     inc de
     ld [hl], a
+    END_VRAM
     ld a, 1
     ldh [rVBK], a
     WAIT_VRAM
     ld a, [wArgs + 1]
     ld [hli], a
+    END_VRAM
     xor a
     ldh [rVBK], a
     dec b

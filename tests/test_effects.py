@@ -150,9 +150,10 @@ def test_effect_libretro(effects, core_path):
         exercise(press, lambda address: ram[address - 0xC000], measure)
 
 
-def test_external_sound_requires_a_port(tmp_path):
+@pytest.mark.parametrize("strict", [False, True])
+def test_unresolved_sound_id_is_diagnosed(tmp_path, strict):
     project = embedded(
         tmp_path, scene={"script": [command("SOUND_PLAY_EFFECT", type="custom.wav")]}
     )
     with pytest.raises(CompileError, match="external sound asset"):
-        import_project(project, tmp_path / "out", strict=True)
+        import_project(project, tmp_path / "out", strict=strict)
