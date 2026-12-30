@@ -142,6 +142,32 @@ def test_mod_unsupported_sample_commands_are_explicit():
     assert "E0" in song.warnings[1] and "EF" in song.warnings[2]
 
 
+def test_uge_noise_keeps_temporary_slides_separate_from_tone_portamento():
+    rows = {
+        0: {3: (24, 1, 1, 2)},
+        1: {3: (90, 0, 2, 1)},
+        2: {3: (34, 1, 3, 4)},
+        3: {3: (90, 0, 3, 4)},
+    }
+    frames = timeline(render(read_uge(uge(rows, speed=4)))[0])
+    polynomial, trace = 0, []
+    for frame in frames[:16]:
+        polynomial = frame.get(0x22, polynomial)
+        trace.append(polynomial)
+    # NR43 measured one tick at a time with the GB Studio driver.
+    assert trace[:8] == [0x87, 0xC6, 0xC6, 0xC6, 0xC6, 0xD7, 0xD7, 0xD7]
+    assert trace[8:] == [0xD7, 0x47, 0x37, 0x27, 0x27, 0x17, 0x07, 0xF6]
+
+
+def test_uge_subpattern_delay_retriggers_only_on_matching_row_ticks():
+    song = read_uge(uge({0: {0: (24, 1, 0, 0)}}, speed=4))
+    macro = tuple(Step(i, 0, 7, p) for i, p in enumerate([0, 1, 2, 3, 1, 0, 6, 3]))
+    song.instruments[0, 1] = replace(song.instruments[0, 1], macro=macro)
+    frames = timeline(render(song)[0])
+    assert not song.warnings
+    assert [i for i, f in enumerate(frames[:12]) if f.get(0x14, 0) & 128] == [0, 1, 2, 3, 7]
+
+
 def test_uge_slides_legato_envelope_and_global_counter():
     rows = {
         0: {0: (24, 1, 1, 3)},

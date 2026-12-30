@@ -9,7 +9,7 @@ from .. import CompileError
 from . import stream
 from .formats import Song
 from .mod import ModChannel
-from .voices import Channel
+from .voices import Channel, NoiseChannel
 
 MAX_FRAMES = 60 * 60 * 60 * 2  # two hours at the display clock
 
@@ -153,8 +153,10 @@ def trim_loop(data, starts, index):
 
 def render(song: Song) -> tuple[bytes, int]:
     """Compile the first traversal, then find the repeating playback state."""
-    channel_type = ModChannel if song.format == "MOD" else Channel
-    channels = [channel_type(i) for i in range(4)]
+    if song.format == "MOD":
+        channels = [ModChannel(i) for i in range(4)]
+    else:
+        channels = [Channel(0), Channel(1), Channel(2), NoiseChannel(3)]
     clock = Clock(song.speed)
     limit = 7200 * 4096 // song.timer_divisor if song.timer_divisor else MAX_FRAMES
     data = bytearray()

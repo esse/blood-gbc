@@ -48,19 +48,25 @@ Begin:
     jr .step
 Song:
     db {speed}
-    dw Count, Order, Rest, Rest, Rest, Duty, Duty, Duty, Routines, Waves
+    dw Count, {orders}, Duty, Wave, Noise, Routines, Waves
 Count: db 2
 Order: dw Pattern
 Rest: dw Empty
 Duty: db 0,128,192
     dw {macro}
     db 128
+Wave: db 0,32,0
+    dw {macro}
+    db 128
+Noise: db 192
+    dw {macro}
+    db 0,0,0
 Routines:
     REPT 16
     dw Callback
     ENDR
 Callback: ret
-Waves: ds 256,0
+Waves: {waves}
 Empty:
     REPT 64
     db 90,0,0
@@ -92,8 +98,15 @@ def assemble_driver(source, root):
     run(root, "rgbasm", "-E", "-o", "driver.o", "hUGEDriver.asm")
 
 
-def reference(root, rows, macro, ticks, speed):
-    code = [ROM.format(speed=speed, macro="MacroData" if macro else 0)]
+def reference(root, rows, macro, ticks, speed, channel):
+    orders = ["Rest"] * 4
+    orders[channel] = "Order"
+    waves = "\n".join(f"    ds 16,{17 * i}" for i in range(16))
+    code = [
+        ROM.format(
+            speed=speed, macro="MacroData" if macro else 0, orders=", ".join(orders), waves=waves
+        )
+    ]
     for label, sequence in (("Pattern", rows), ("MacroData", macro)):
         code.append(label + ":")
         for n in range(64):
@@ -105,10 +118,20 @@ def reference(root, rows, macro, ticks, speed):
     run(root, "rgbfix", "-v", "-C", "-p", "0xff", "trace.gb")
     rom = root / "trace.gb"
     emu = PyBoy(str(rom), window="null", sound_emulated=True, log_level="ERROR")
-    pitch = {0x13: 0, 0x14: 0}
+    pitch = {}
+    triggered = False
+    lo = 0x13 + 5 * channel
 
     def write(register):
+        nonlocal triggered
+        if register == lo + 1 and emu.register_file.A & 128:
+            triggered = True
         pitch[register] = emu.register_file.A
+
+    def indirect_trigger(_):
+        nonlocal triggered
+        if emu.register_file.C == lo + 1:
+            triggered = True
 
     try:
         emu.set_emulation_speed(0)
@@ -117,39 +140,120 @@ def reference(root, rows, macro, ticks, speed):
         assert mem[0xCFF1] == 0x9A
         # The pitch registers are write-only. Observe the instructions that
         # update them, including those executed between retriggers.
-        for match in re.finditer(rb"\xe0[\x13\x14]", rom.read_bytes()[:0x4000]):
-            emu.hook_register(0, match.start(), write, match[0][1])
+        code = rom.read_bytes()[:0x4000]
+        for register in (lo, lo + 1):
+            for match in re.finditer(re.escape(bytes([0xE0, register])), code):
+                emu.hook_register(0, match.start(), write, register)
+        # Volume slide also sets the trigger bit via an indirect LDH [C], A.
+        for match in re.finditer(b"\xf2\xf6\x80\xe2", code):
+            emu.hook_register(0, match.start() + 3, indirect_trigger, None)
         for _ in range(ticks):
+            triggered = False
             mem[0xCFF0] = 1
             emu.tick(1, False, True)
             assert mem[0xCFF0] == 0
-            yield pitch[0x13] + 256 * (pitch[0x14] & 7), mem[0xFF12], mem[0xFF25], mem[0xFF24]
+            reads = {
+                reg: mem[0xFF00 + reg]
+                for reg in (0x11, 0x12, 0x16, 0x17, 0x1C, 0x21, 0x22, 0x24, 0x25, 0x30)
+            }
+            yield (*settings(channel, pitch | reads), triggered)
     finally:
         emu.stop(save=False)
 
 
-def compare(root, name, rows, *, ticks, macro=None, speed=4):
-    song = read_uge(uge({i: {0: row} for i, row in rows.items()}, speed=speed))
+def settings(channel, registers):
+    lo = 0x13 + 5 * channel
+    if channel == 3:
+        period = registers.get(0x22, 0)
+    else:
+        period = registers.get(lo, 0) + 256 * (registers.get(lo + 1, 0) & 7)
+    envelope = registers.get(lo - 1, 0) & (0x60 if channel == 2 else 0xFF)
+    timbre = 0
+    if channel < 2:
+        timbre = registers.get(lo - 2, 0) & 0xC0
+    if channel == 2:
+        timbre = registers.get(0x30, 0)
+    return period, envelope, timbre, registers[0x25], registers[0x24]
+
+
+def compare(root, name, rows, *, ticks, macro=None, speed=4, channel=0):
+    waves = {i: bytes([i]) * 32 for i in range(16)}
+    song = read_uge(uge({i: {channel: row} for i, row in rows.items()}, speed=speed, waves=waves))
     if macro:
         steps = []
         for n in range(64):
             note, jump, effect, param = macro.get(n, (90, 0, 0, 0))
             steps.append(Step(None if note == 90 else note - 36, jump, effect, param))
-        song.instruments[0, 1] = replace(song.instruments[0, 1], macro=tuple(steps))
+        key = (max(0, channel - 1), 1)
+        song.instruments[key] = replace(song.instruments[key], macro=tuple(steps))
     data, _ = render(song)
     assert not song.warnings, song.warnings
     registers = {0x13: 0, 0x14: 0, 0x12: 0, 0x25: 255, 0x24: 119}
     emitted = timeline(data)
-    for n, expected in enumerate(reference(root, rows, macro or {}, ticks, speed)):
+    for n, expected in enumerate(reference(root, rows, macro or {}, ticks, speed, channel)):
         registers.update(emitted[n])
-        result = (
-            registers[0x13] + 256 * (registers[0x14] & 7),
-            registers[0x12],
-            registers[0x25],
-            registers[0x24],
-        )
+        trigger = bool(emitted[n].get(0x14 + 5 * channel, 0) & 128)
+        result = (*settings(channel, registers), trigger)
         assert result == expected, (name, n, result, expected)
     print(f"{name} matched {ticks} driver ticks")
+
+
+def compare_voice(root, channel):
+    def check(name, rows, ticks=28, *, macro=None, speed=4):
+        compare(
+            root,
+            f"voice {channel + 1} {name}",
+            dict(enumerate(rows)),
+            ticks=ticks,
+            channel=channel,
+            macro=macro,
+            speed=speed,
+        )
+
+    for start in (0, 36):
+        check(
+            f"pitch {start}..{start + 35}",
+            [(i + start, 1, 0, 0) for i in range(36)],
+            36,
+            speed=1,
+        )
+    check(
+        "timbre and panning",
+        [
+            (20, 1, 0, 0),
+            (22, 0, 8, 0xF5),
+            (27, 1, 5, 0x52),
+            (30, 1, 7, 2),
+            (30, 1, 14, 2),
+            (40, 1, 9, (64, 64, 3, 8)[channel]),
+            (90, 0, 9, (128, 128, 5, 0)[channel]),
+        ],
+    )
+    check(
+        "volume",
+        [
+            (20, 1, 0, 0),
+            (90, 0, 10, 2),
+            (90, 0, 10, 0x20),
+            (90, 0, 12, 0x31),
+            (90, 0, 12, 0x0B),
+            (90, 0, 10, 0x22),
+            (90, 0, 14, 2),
+        ],
+    )
+    check("arpeggio", [(20, 1, 0, 0x37), (22, 0, 0, 0x53), (22, 1, 0, 0x37)])
+    check("vibrato", [(20, 1, 4, 0x36), (24, 0, 4, 0x52), (22, 1, 4, 0x37)])
+    check("slides", [(24, 1, 1, 2), (90, 0, 2, 1), (34, 1, 3, 4), (90, 0, 3, 4)])
+    check(
+        "instrument cut",
+        [(20, 1, 0, 0)],
+        macro={0: (36, 0, 0, 0), 1: (90, 0, 14, 0), 4: (90, 0, 14, 3)},
+    )
+    check(
+        "instrument delay",
+        [(20, 1, 0, 0)],
+        macro={i: (36 + i, 0, 7, p) for i, p in enumerate([0, 1, 2, 3, 1, 0, 6, 3])},
+    )
 
 
 def main():
@@ -161,14 +265,8 @@ def main():
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         assemble_driver(args.driver, root)
-        for start in (0, 36):
-            compare(
-                root,
-                f"pitch {start}..{start + 35}",
-                {i: (i + start, 1, 0, 0) for i in range(36)},
-                ticks=36,
-                speed=1,
-            )
+        for channel in range(4):
+            compare_voice(root, channel)
         compare(
             root,
             "row effects",

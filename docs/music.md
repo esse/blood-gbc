@@ -85,7 +85,9 @@ The [clip player](../blood_gbc/clips.asm) reserves the [hardware timer](https://
 | `Axy`, `Cxy`, `Exx` | Apply a volume slide on the first tick, set level and envelope, or cut the note at the selected tick. Wave levels use the four NR32 settings. |
 | `Bxx`, `Dxx`, `Fxx` | One-based order jump, one-based row break and ticks per row. `F00` lasts 256 ticks. |
 
-Instrument steps run after the channel’s row effect on each tick. They can apply note offsets, jump within the table, slide pitch or volume, change the waveform, set routing, issue a cue or change the song position and speed. Use `E00` for an immediate subpattern cut. A delayed trigger inside a subpattern produces a warning. Keep pitch offsets within the 72-note range. At its limits the converter clamps pitch to the hardware range.
+Instrument steps run after the channel’s row effect on each tick. They can apply note offsets, jump within the table, slide pitch or volume, change the waveform, set routing, issue a cue or change the song position and speed. In an instrument subpattern, `7xx` retriggers when the current tick within the row equals `xx`, including tick zero. An instrument `Exx` cuts only on tick zero regardless of its parameter. Use a row `Exx` to cut at a particular tick.
+
+Keep pulse and wave offsets within the 72-note range. The converter clamps their periods to 0–2047. A wave volume slide reads back the two level bits and the fixed bits of NR32 before applying the slide. On the noise channel the driver converts a byte to an NR43 polynomial. Ordinary slides change the noise output temporarily, while tone portamento also moves the saved period.
 
 A normal track runs at one tick per VBlank. For [timer-based tempo](https://eldred.fr/fortISSimO/rgbds.html), the UGE 6 divider selects `4096 / (256 - divider)` ticks per second. Dividers 0–240 cover 16–256 Hz. A higher value fails conversion. The [timer handler](../blood_gbc/audio_timer.asm) shares the clip player’s 256 Hz clock and accumulates the fractional tick phase in two bytes at `$C2F8–$C2F9`. For example, a divider of 211 alternates two- and three-interrupt intervals to average about 91 Hz. A timer-driven song can continue with the LCD off. Interrupt latency and very dense register updates can affect timing.
 
@@ -121,4 +123,4 @@ For a separate [hUGEDriver comparison](../tests/check_huge.py), point the follow
 .venv/bin/python tests/check_huge.py /path/to/hUGEDriver
 ```
 
-The check assembles the supplied driver in a temporary cartridge, steps original test patterns in PyBoy and compares pulse pitch, envelope, panning and master volume tick by tick. This covers all 72 notes and a counter wrap. It does not establish exact sound or effect parity for every instrument and tracker version.
+The check assembles the supplied driver in a temporary cartridge and steps original test patterns in PyBoy. It compares pitch or noise polynomial, trigger timing, envelopes, duty or waveform, panning and master volume tick by tick. It covers all 72 note indices on each of the four channels, instrument effects and a counter wrap. This tests register state and key-ons. Audible results can still differ with other instruments, playback timing and driver versions.

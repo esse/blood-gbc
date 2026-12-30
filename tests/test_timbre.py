@@ -68,6 +68,7 @@ def test_subpatterns_change_timbre_levels_pan_and_volume():
                 Step(None, 0, 5, 0x52),
                 Step(None, 0, 8, 0x41),
                 Step(None, 0, 14, 0),
+                Step(None, 0, 14, 3),
             ),
         )
     frames = timeline(render(song)[0])
@@ -75,12 +76,14 @@ def test_subpatterns_change_timbre_levels_pan_and_volume():
     assert frames[0][0x11] == 0x40 and 0x16 not in frames[0]
     assert frames[0][0x34] == 255 and frames[0][0x22] & 8
     assert frames[1][0x12] == 0x60 and frames[1][0x1C] == 0x40
-    assert frames[2][0x12] == 0x40 and frames[2][0x1C] == 0x60
+    # A02 slides the NR32 readback nibble (0xD), then writes just bits 5 and 6.
+    assert frames[2][0x12] == 0x40 and frames[2][0x1C] == 0x20
     assert frames[2][0x13] == frames[1][0x13] != frames[0][0x13]
     assert frames[3] == {0x24: 0x52}
     assert frames[4] == {0x25: 0x41}
-    # The driver cuts the wave through NR32 so Cxy can restore the level.
-    assert frames[5] == {0x12: 0, 0x1C: 0, 0x21: 0}
+    # Instrument Exx only cuts on tick zero, regardless of its parameter.
+    assert frames[5] == {}
+    assert frames[6] == {0x12: 0, 0x1C: 0, 0x21: 0}
 
 
 @pytest.fixture(scope="module")
