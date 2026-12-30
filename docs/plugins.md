@@ -148,3 +148,13 @@ A scene may also map directly to a base name such as `"GLIDER": "SHMUP"`. The si
 An event may be a bare list of events if it has no defaults. `$arg` inserts one input value and `$children` splices a named block into an event list. Use `{"$entity": "id"}` for the event owner's ID or `{"$scene": "name"}` for a scene name. The same saved fields as in the JavaScript interface are available. Values are data and are never interpolated into Blood source. The adapter takes precedence over a JavaScript event of the same ID in the same folder. Two different plugins declaring the same event or scene type produce an error.
 
 A mapping implements only its selected controller and explicit hooks. To apply the original replacement files, patches and version-specific engine variants, enable the native importer. Review the adapter against the original plugin and test the resulting ROM.
+
+## Compare with GB Studio event modules
+
+After `make setup` and `make test-all`, run the [event comparison](../tests/check_events.py) with a trusted local copy of the [GB Studio event directory](https://github.com/chrismaltby/gb-studio/tree/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/events).
+
+```sh
+.venv/bin/python tests/check_events.py /path/to/gb-studio/src/lib/events --inventory
+```
+
+The check builds two small rooms twice. One build uses the built-in events and the other loads 14 original JavaScript handlers. PyBoy, mGBA and Gambatte run the same controller inputs and check scores, actor positions, sprite changes and effect timing. The optional `--inventory` flag also tries to expand each module with default inputs. That count is a diagnostic. Some events require a scene, project assets or valid references to other events.
