@@ -13,7 +13,7 @@ from ..storage import FRAME_BASE, STACK_FLOOR
 ROM = 0x4000
 CONTROL = 16
 MAGIC = b"BNG1"
-HEADER = struct.Struct("<4s7H")
+HEADER = struct.Struct("<4s8H")
 MAX_LITERAL = (ROM + HEADER.size + 2) // 3 * 4
 
 
@@ -27,6 +27,7 @@ class Image:
     src: int = 0
     dst: int = 0
     count: int = 0
+    startup: int = 0
 
     def __post_init__(self):
         if not 0 <= self.entry < len(self.code) <= ROM:
@@ -35,6 +36,8 @@ class Image:
             raise CompileError("invalid native WRAM size")
         if not (1 <= self.fields <= 0xE00 and 1 <= self.variables <= 0xE00):
             raise CompileError("invalid native interface size")
+        if not 0 <= self.startup < len(self.code):
+            raise CompileError("native startup must lie in the engine bank")
         if self.count:
             if not (
                 0 <= self.src < self.src + self.count <= len(self.code)
@@ -46,7 +49,15 @@ class Image:
 
     def literal(self) -> str:
         data = HEADER.pack(
-            MAGIC, self.entry, self.ram, self.fields, self.variables, self.src, self.dst, self.count
+            MAGIC,
+            self.entry,
+            self.ram,
+            self.fields,
+            self.variables,
+            self.src,
+            self.dst,
+            self.count,
+            self.startup,
         )
         return 'b"' + base64.b64encode(data + self.code).decode("ascii") + '"'
 
@@ -63,6 +74,7 @@ class Image:
     def defines(self) -> str:
         return (
             f"DEF NATIVE EQU 1\nDEF NATIVE_ENTRY EQU {self.entry}\n"
+            f"DEF NATIVE_STARTUP EQU {self.startup}\n"
             f"DEF NATIVE_RAM EQU {self.ram}\nDEF NATIVE_SRC EQU {self.src}\n"
             f"DEF NATIVE_DST EQU {self.dst}\nDEF NATIVE_COUNT EQU {self.count}\n"
         )

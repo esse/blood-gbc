@@ -5,15 +5,20 @@ NativeBoot:
     ld hl, wNative
     ld bc, NATIVE_RAM
     call Clear
-IF NATIVE_COUNT
+IF NATIVE_COUNT || NATIVE_STARTUP
     IF DEF(BANKED)
         ld bc, BANK(NativeCode)
         call SelectBank
     ENDC
+ENDC
+IF NATIVE_COUNT
     ld de, NativeCode + NATIVE_SRC
     ld hl, wNative + NATIVE_DST
     ld bc, NATIVE_COUNT
-    jp Copy
+    call Copy
+ENDC
+IF NATIVE_STARTUP
+    jp NativeCode + NATIVE_STARTUP
 ELSE
     ret
 ENDC

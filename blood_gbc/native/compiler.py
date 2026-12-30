@@ -35,6 +35,7 @@ class Build:
             "code_bytes": len(self.image.code),
             "data_bytes": self.image.ram - CONTROL,
             "initialized_bytes": self.image.count,
+            "startup": ROM + self.image.startup if self.image.startup else None,
             "entry": ROM + self.image.entry,
             "state_words": self.image.fields,
             "variable_words": self.image.variables,
@@ -92,7 +93,18 @@ def parse_hex(text: str) -> bytes:
 
 def link_image(code: bytes, mapping: str, fields: int, variables: int):
     symbols = {key: int(value, 16) for value, key in SYMBOL.findall(mapping)}
-    allowed = {"CODE", "INITIALIZER", "HOME", "DATA", "INITIALIZED", "BSEG", "BSS", "HEAP"}
+    allowed = {
+        "CODE",
+        "GSINIT",
+        "GSFINAL",
+        "INITIALIZER",
+        "HOME",
+        "DATA",
+        "INITIALIZED",
+        "BSEG",
+        "BSS",
+        "HEAP",
+    }
     for key, size in symbols.items():
         if key.startswith("l__") and size and key[3:] not in allowed:
             raise CompileError(f"unsupported native linker area {key[3:]}")
@@ -106,6 +118,12 @@ def link_image(code: bytes, mapping: str, fields: int, variables: int):
             )
             - FRAME_BASE
         )
+        startup = symbols["s__GSINIT"] - ROM if symbols["l__GSINIT"] else 0
+        if (
+            symbols["l__GSFINAL"] != 1
+            or symbols["s__GSFINAL"] != symbols["s__GSINIT"] + symbols["l__GSINIT"]
+        ):
+            raise CompileError("unexpected native startup section layout")
         count = symbols["l__INITIALIZER"]
         if count != symbols["l__INITIALIZED"]:
             raise CompileError("native initializer and initialized data sizes differ")
@@ -121,12 +139,13 @@ def link_image(code: bytes, mapping: str, fields: int, variables: int):
         for key, value in sorted(symbols.items())
         if key.startswith("_") and not key.startswith("__")
     }
-    return Image(code, entry, ram, fields, variables, src, dst, count), public
+    return Image(code, entry, ram, fields, variables, src, dst, count, startup), public
 
 
 def check_path(name: str):
     if (
-        not name
+        not isinstance(name, str)
+        or not name
         or name.startswith("/")
         or "\\" in name
         or ".." in name.split("/")

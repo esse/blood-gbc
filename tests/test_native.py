@@ -31,9 +31,11 @@ int16_t timer = 0x0052;
 uint8_t visits;
 void bump(void);
 void blood_dispatch(void) BANKED {
+    static int16_t local = 123;
     bump();
     script_memory[1] = ++timer + blood_state[1] * visits;
     blood_state[0] += blood_entry;
+    script_memory[2] = local++;
     script_memory[0] = blood_state_len + blood_variable_count;
 }
 """
@@ -56,6 +58,7 @@ pub fn main() {
         gbc.Console.write(1, vars[1].to_u8())
         gbc.Console.write(2, vars[0].to_u8())
         gbc.Console.write(3, state[0].to_u8())
+        gbc.Console.write(4, vars[2].to_u8())
     }
 }
 """
@@ -78,8 +81,12 @@ def native_cart(request, tmp_path_factory):
     p = tmp_path_factory.mktemp("native") / "game"
     native_source(p)
     report = generate(p)
-    assert report["data_bytes"] == 3 and report["initialized_bytes"] == 2
-    assert report["symbols"]["timer"] == 0xC311 and report["symbols"]["visits"] == 0xC310
+    assert report["data_bytes"] == 5 and report["initialized_bytes"] == 2
+    assert (
+        report["startup"]
+        and report["symbols"]["timer"] == 0xC313
+        and report["symbols"]["visits"] == 0xC310
+    )
     return build(p, p.with_suffix(".gbc"), "SM83 BRIDGE", banked=request.param)
 
 
@@ -87,8 +94,8 @@ def native_cart(request, tmp_path_factory):
 def test_native_bridge(native_cart):
     with pyboy(native_cart) as e:
         assert e.memory[STATUS : TRAP + 1] == [2, 0]
-        assert e.memory[DEBUG : DEBUG + 4] == [106, 130, 26, 8]
-        assert e.memory[0xC310:0xC313] == [2, 84, 0]
+        assert e.memory[DEBUG : DEBUG + 5] == [106, 130, 26, 8, 124]
+        assert e.memory[0xC310:0xC315] == [2, 125, 0, 84, 0]
 
 
 @needs_sdcc
@@ -98,7 +105,7 @@ def test_native_bridge_on_independent_core(native_cart, core_path):
         core.advance(200)
         ram = core.regions[0xC000]
         assert ram[0xA0:0xA2] == [2, 0]
-        assert ram[0x100:0x104] == [106, 130, 26, 8]
+        assert ram[0x100:0x105] == [106, 130, 26, 8, 124]
 
 
 @needs_sdcc

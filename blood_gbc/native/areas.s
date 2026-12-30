@@ -3,6 +3,7 @@
     .area _HOME
     .area _GSINIT
     .area _GSFINAL
+    ret
     .area _INITIALIZER
     .area _DATA
     .area _INITIALIZED
