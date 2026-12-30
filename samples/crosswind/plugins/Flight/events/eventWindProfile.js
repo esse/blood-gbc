@@ -25,5 +25,12 @@ class WindProfile {
 export async function compile(input, helpers) {
   const profiles = await Promise.resolve(readJSON("profiles.json"));
   const wind = new WindProfile(profiles[input.profile]);
-  helpers.nativeCall("set_weather", wind.scale(input.strength));
+  const setWeather = () => helpers.nativeCall("set_weather", wind.scale(input.strength));
+  setWeather();
+  helpers.inputScriptSet(["select"], true, () => {
+    helpers.dataSave(0, () => helpers.soundPlayBeep(2, 8, "high"), () => {
+      setWeather();
+      helpers.musicPlay("aerogram", true);
+    });
+  });
 }

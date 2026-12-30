@@ -5,20 +5,23 @@
 #define BRAKE_SPEED 24
 
 static BYTE wind[8];
-static UBYTE phase;
 
 void set_weather(void) {
     for (UBYTE i = 0; i != 8; ++i) wind[i] = (BYTE)blood_arg(i);
 }
 
 void shmup_init(void) BANKED {
-    phase = 0;
+    script_memory[2] = 0;
     PLAYER.dir = DIR_RIGHT;
     camera_offset_x = -48;
 }
 
 void shmup_update(void) BANKED {
-    WORD y = PLAYER.pos.y + wind[phase++ >> 5];
+    // Keep the gust phase in a saved project variable. The load callback
+    // reconstructs the wind table from the JavaScript event parameters.
+    UBYTE phase = (UBYTE)script_memory[2];
+    WORD y = PLAYER.pos.y + wind[phase >> 5];
+    script_memory[2] = (UBYTE)(phase + 1);
     if (INPUT_UP) y -= PX_TO_SUBPX(2);
     if (INPUT_DOWN) y += PX_TO_SUBPX(2);
     if (y < 256) y = 256;

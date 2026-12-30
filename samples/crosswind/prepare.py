@@ -34,12 +34,46 @@ def title(scene):
                 "id": event["id"] + "_wind",
                 "command": "EVENT_TEXT",
                 "args": {
-                    "text": "Crosswind drill\nA signal B brake\nUp/down to steer",
+                    "text": "Up/down to steer\nA signal B brake\nSelect to save",
                     "closeButton": "a",
                     "closeWhen": "key",
                 },
             },
         )
+    scene["script"].append(
+        {
+            "id": "resumeFlight",
+            "command": "EVENT_SET_INPUT_SCRIPT",
+            "args": {"input": ["select"], "override": True},
+            "children": {
+                "true": [
+                    {
+                        "id": "checkFlight",
+                        "command": "EVENT_IF_SAVED_DATA",
+                        "args": {"saveSlot": 0},
+                        "children": {
+                            "true": [
+                                {
+                                    "id": "loadFlight",
+                                    "command": "EVENT_LOAD_DATA",
+                                    "args": {"saveSlot": 0},
+                                }
+                            ],
+                            "false": [
+                                {
+                                    "id": "emptyFlight",
+                                    "command": "EVENT_TEXT",
+                                    "args": {
+                                        "text": "No flight saved.\nPress Select in\nflight to save."
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ]
+            },
+        }
+    )
 
 
 def flight(scene):
@@ -76,6 +110,12 @@ def prepare(target):
         lambda data: data.update(name="Sky Relay Crosswind", notes="Signal all three beacons."),
     )
     edit(project / "scenes/title/scene.gbsres", title)
+    edit(
+        project / "variables.gbsres",
+        lambda data: data["variables"].append(
+            {"id": "2", "type": "number", "name": "Wind phase", "symbol": "var_wind_phase"}
+        ),
+    )
     edit(project / "scenes/flight/scene.gbsres", flight)
     edit(project / "scenes/summit/scene.gbsres", lambda scene: scene.update(_index=2))
 

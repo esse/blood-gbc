@@ -29,7 +29,7 @@ On Ubuntu 24.04 the build prerequisites are `python3-venv build-essential bison 
 | Command | Cartridge | What to look for |
 | --- | --- | --- |
 | `make sky-relay` | `build/sky-relay.gbc` | [Six controllers](docs/scene-engines.md), [plugin events](docs/plugins.md), projectiles, parallax and [music with effects](docs/music.md) |
-| `make crosswind` | `build/crosswind.gbc` | [A flight drill](samples/crosswind/README.md) with a JavaScript wind profile, patched C airbrake and 64 Hz tracker. Requires SDCC. |
+| `make crosswind` | `build/crosswind.gbc` | [A flight drill](samples/crosswind/README.md) with a JavaScript wind profile, patched C airbrake, 64 Hz tracker and a mid-flight save. Requires SDCC. |
 | `make hello` | `build/hello.gbc` | [Two lines of text](examples/hello/main.blood) using a custom color palette |
 | `make glow` | `build/glow.gbc` | Animated sprites, tiles in both VRAM banks, sound, collision and input |
 | `make counter` | `build/counter.gbc` | [MBC5 save example](examples/counter/main.blood). The number increments each time the emulator saves and reopens the cartridge. |
@@ -87,6 +87,8 @@ pyboy build/my-harbor.gbc
 ```
 
 The [import guide](docs/gb-studio.md) covers GB Studio 3 embedded projects and GB Studio 4 split resources. The [scene controllers](docs/scene-engines.md) support Top Down, Adventure, Platformer, Point and Click, Shoot ’Em Up and Logo. Review `import.json` for the selected engines, assets and warnings. Use `--strict` to stop on warnings.
+
+Imported projects can use [three battery save slots](docs/gb-studio.md#battery-saves), [math expressions and data tables](docs/gb-studio.md#expressions-and-data). Use `--mbc5` for a game with save events. Try **Select** in flight and again at the title in [Crosswind](samples/crosswind/README.md) to save and resume.
 
 The importer reads [plugin asset packs and event modules](docs/plugins.md). It can translate common JavaScript helpers statically. For full JavaScript syntax, pass [`--javascript`](docs/plugins.md#run-javascript-during-import) to run event modules in QuickJS at import time. For trusted [native engine plugins and patches](docs/native.md), run `make setup-native` and pass `--native`. Supply a local patch baseline with `--engine DIR`. The SDCC bridge can [pack native controllers into multiple MBC5 banks](docs/native.md#controller-banks). It supports scene hooks, actor state, engine fields and native event calls. Arbitrary GBVM bytecode still needs a port.
 

@@ -78,3 +78,52 @@ def test_crosswind(cart):
 @needs_sdcc
 def test_crosswind_libretro(cart, core_path):
     run_controller(cart, play, core_path)
+
+
+def save_flight(press):
+    press(5, "start")
+    press(24)
+    press(5, "a")
+    for _ in range(50):
+        state = press(4)
+        if state[0] == 1 and state[8] >= 42:
+            break
+    assert state[0] == 1
+    press(6, "a")
+    for _ in range(35):
+        state = press(4, "b")
+        if state[5] == 1:
+            break
+    assert state[5] == 1
+    press(8, "select")
+    assert press(70, "b")[5] == 1
+
+
+def load_flight(press):
+    assert press(2)[0] == 0
+    press(8, "select")
+    for _ in range(45):
+        state = press(4, "b")
+        if state[0] == 1 and state[16] == 6:
+            break
+    assert state[0] == 1 and state[5] == 1 and 42 <= state[8] <= 77, state
+    # The JS load callback rebuilds the C wind table. A cold boot would
+    # otherwise have eight zero entries and hold an exactly level course.
+    samples = [press(8, "b")[10] for _ in range(28)]
+    assert max(samples) - min(samples) >= 5, samples
+    assert press(10)[5] == 1
+
+
+@needs_sdcc
+def test_checkpoint(cart):
+    saved = run_controller(cart, save_flight, save=bytes(32768))
+    assert saved[0] == 0xBC
+    assert run_controller(cart, load_flight, save=saved) == saved
+
+
+@pytest.mark.libretro
+@needs_sdcc
+def test_checkpoint_libretro(cart, core_path):
+    saved = run_controller(cart, save_flight, core_path, save=bytes(32768))
+    assert saved[0] == 0xBC
+    assert run_controller(cart, load_flight, core_path, save=saved) == saved
