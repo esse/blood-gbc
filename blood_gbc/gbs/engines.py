@@ -31,12 +31,41 @@ MOTION_FIELDS = [
 ]
 
 
+PLATFORM_FIELDS = [
+    ("jump_type", "u8", 0),
+    ("ramp_row", "u8", 0),
+    ("jump_hold", "u8", 0),
+    ("reduction", "i16", 0),
+    ("wall", "i16", 0),
+    ("last_wall", "i16", 0),
+    ("wall_time", "u8", 0),
+    ("wall_jumps", "u8", 0),
+    ("kick_time", "u8", 0),
+]
+
+# These switches are mutable. A game can unlock an ability with an event.
+SWITCHES = {
+    "PLATFORM": {"plat_float_active": "allow_float", "plat_drop_through_active": "allow_drop"},
+}
+
+
+def enabled(project, name, default=1):
+    value = project.engine_fields.get(name, default)
+    return value if isinstance(value, bool) else bool(number(value, name, 1))
+
+
 def fields(project):
     if project.modes == {"TOPDOWN"}:
         return []
     result = [("engine", "u8", 0)]
     if project.modes.intersection(CONTROLLERS):
         result.extend(MOTION_FIELDS)
+    if "PLATFORM" in project.modes:
+        result.extend(PLATFORM_FIELDS)
+    for mode, switches in SWITCHES.items():
+        if mode in project.modes:
+            for name, field in switches.items():
+                result.append((field, "bool", str(enabled(project, name)).lower()))
     if "SHMUP" in project.modes:
         result.append(("scroll_speed", "u8", scroll_speed(project)))
         if wall_group(project):
@@ -83,8 +112,7 @@ def constants(project):
         lines.append(f"const {name}: {kind} = {value}")
 
     def flag(name, default=1):
-        value = get(name, default)
-        return value if isinstance(value, bool) else bool(number(value, name, 1))
+        return enabled(project, name, default)
 
     def fixed(name, key, default):
         # The platform and adventure engine store speeds as 1/4096 px/tick.
@@ -120,6 +148,11 @@ def constants(project):
             ("JUMP_SPEED", "plat_jump_vel", 16384),
             ("MAX_FALL", "plat_max_fall_vel", 20000),
             ("CLIMB_SPEED", "plat_climb_vel", 4000),
+            ("JUMP_REDUCTION", "plat_jump_reduction", 0),
+            ("JUMP_BOOST", "plat_jump_hold_vel", 0),
+            ("WALL_KICK", "plat_wall_kick", 600),
+            ("SLIDE_SPEED", "plat_wall_slide_vel", 1792),
+            ("FLOAT_SPEED", "plat_float_vel", 912),
         ):
             fixed(*entry)
         define("PLAT_INTERACT", button(project, "INPUT_PLATFORM_INTERACT"))
@@ -127,9 +160,36 @@ def constants(project):
         define("PLAT_RUN_KEY", button(project, "INPUT_PLATFORM_RUN", "B"))
         define("JUMP", flag("FEAT_PLATFORM_JUMP"))
         define("JUMP_KEY", button(project, "INPUT_PLATFORM_JUMP"))
-        define(
-            "DROP_THROUGH", flag("FEAT_PLATFORM_DROP_THROUGH") and flag("plat_drop_through_active")
+        define("DROP_THROUGH", flag("FEAT_PLATFORM_DROP_THROUGH"))
+        drop_keys = (
+            "DROP_THRU_INPUT_DOWN_HOLD",
+            "DROP_THRU_INPUT_DOWN_TAP",
+            "DROP_THRU_INPUT_DOWN_JUMP_HOLD",
+            "DROP_THRU_INPUT_DOWN_JUMP_TAP",
         )
+        drop_key = option(project, "INPUT_PLATFORM_DROP_THROUGH", drop_keys[3], drop_keys)
+        define("DROP_INPUT", drop_keys.index(drop_key))
+        define("AIR_CONTROL", flag("plat_air_control"))
+        define(
+            "HOLD_FRAMES", number(get("plat_jump_hold_frames", 1), "plat_jump_hold_frames", 100, 1)
+        )
+        define("WALL_JUMP", flag("FEAT_PLATFORM_WALL_JUMP", 0))
+        define("WALL_JUMPS", number(get("plat_wall_jump_max", 1), "plat_wall_jump_max"))
+        define("WALL_SLIDE", flag("plat_wall_slide", 0))
+        define("FLOAT", flag("FEAT_PLATFORM_FLOAT", 0))
+        float_key = option(
+            project,
+            "INPUT_PLATFORM_FLOAT",
+            "FLOAT_INPUT_HOLD_JUMP",
+            ("FLOAT_INPUT_HOLD_JUMP", "FLOAT_INPUT_HOLD_UP"),
+        )
+        define(
+            "FLOAT_KEY",
+            4 if float_key == "FLOAT_INPUT_HOLD_UP" else button(project, "INPUT_PLATFORM_JUMP"),
+        )
+        define("LADDER_JUMP", flag("FEAT_PLATFORM_LADDERS_JUMP", 0))
+        define("LADDER_DROP", flag("FEAT_PLATFORM_LADDERS_DROP"))
+        define("LADDER_WALK", flag("FEAT_PLATFORM_LADDERS_WALK_OFF"))
         define("LADDERS", flag("FEAT_PLATFORM_LADDERS") and project.ladders)
         define("SLOPES", flag("FEAT_PLATFORM_SLOPES") and project.slopes)
         define(
@@ -167,7 +227,7 @@ def constants(project):
         define("PLAYER_SPEED", round(16 * speed), "i16")
     for mode in ("PLATFORM", "ADVENTURE"):
         if mode in project.modes:
-            for feature in ("WALL_JUMP", "FLOAT", "DASH", "PUSH"):
+            for feature in ("DASH", "PUSH"):
                 if flag(f"FEAT_{mode}_{feature}", 0):
                     project.warn(f"{mode}: the {feature} option requires a custom controller")
     return "\n".join(lines)
@@ -202,6 +262,13 @@ def controller_module(project):
         parts.append(
             (templates / "motion.blood")
             .read_text()
+            .replace(
+                "// RESET_PLATFORM", "reset_platform(mut g)" if "PLATFORM" in project.modes else ""
+            )
+            .replace(
+                "// RAMP_EDGE",
+                "if joins_ramp(mut g, x, y, right) { return false }" if project.slopes else "",
+            )
             .replace("// WALL_CONTACT", "g.hit_wall = true" if wall_group(project) else "")
             .replace("// MODE_STEP", "\n    ".join(calls))
             .rstrip()

@@ -8,7 +8,7 @@ import textwrap
 
 from .. import CompileError
 from . import shots
-from .engines import scroll_speed
+from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
 from .source import function
@@ -343,12 +343,23 @@ class Events:
                 return [f"{self.variable(value)} = g.scroll_speed.to_i16()"]
             expr = self.expr(scroll_speed(self.project) if value is None else value)
             return [f"g.scroll_speed = game.speed_limit({expr})"]
-        if mode == "PLATFORM" and key == "plat_grounded" and read:
-            return [f"{self.variable(value)} = if g.grounded {{ 1i16 }} else {{ 0i16 }}"]
-        if mode == "PLATFORM" and key == "plat_extra_jumps_counter":
+        if switch := SWITCHES.get(mode, {}).get(key):
             if read:
-                return [f"{self.variable(value)} = g.extra.to_i16()"]
-            return [f"g.extra = ({self.expr(value or 0)}).to_u8()"]
+                return [f"{self.variable(value)} = if g.{switch} {{ 1i16 }} else {{ 0i16 }}"]
+            setting = enabled(self.project, key) if value is None else value
+            return [f"g.{switch} = ({self.expr(setting)}) != 0"]
+        if mode == "PLATFORM":
+            if key == "plat_grounded" and read:
+                return [f"{self.variable(value)} = if g.grounded {{ 1i16 }} else {{ 0i16 }}"]
+            if key == "plat_wall_col" and read:
+                return [f"{self.variable(value)} = g.wall"]
+            if key == "plat_jump_type" and read:
+                return [f"{self.variable(value)} = g.jump_type.to_i16()"]
+            counters = {"plat_extra_jumps_counter": "extra", "plat_wall_jump_counter": "wall_jumps"}
+            if field := counters.get(key):
+                if read:
+                    return [f"{self.variable(value)} = g.{field}.to_i16()"]
+                return [f"g.{field} = ({self.expr(value or 0)}).to_u8()"]
         if mode in ("PLATFORM", "ADVENTURE"):
             prefix = "plat" if mode == "PLATFORM" else "adv"
             for axis in ("x", "y"):

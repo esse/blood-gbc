@@ -64,6 +64,7 @@ fn start_motion(mut g: World) needs { gbc.Console } {
     g.drop = 0
     g.extra = 0
     g.phase = 0
+    // RESET_PLATFORM
     let cx = aim(g.fx, g.width, 20)
     let cy = aim(g.fy, g.height, 18)
     if g.engine == SHMUP {
@@ -110,6 +111,7 @@ fn talk(mut g: World) needs { gbc.Console } {
 fn side_wall(mut g: World, x: u8, y: u8, right: bool) -> bool needs { gbc.Console } {
     let mask = if right { 4u8 } else { 8u8 }
     if collision(g.scene, x, y) & mask != 0 {
+        // RAMP_EDGE
         // WALL_CONTACT
         return true
     }

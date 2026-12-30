@@ -1,5 +1,18 @@
 // Platform positions use the same feet as the other controllers. One-way
 // surfaces block descent only. A ladder can pass through such a surface.
+fn reset_platform(mut g: World) {
+    g.ramp_row = 0
+    g.jump_type = 0
+    g.jump_hold = 0
+    g.extra = EXTRA_JUMPS
+    g.reduction = 0
+    g.wall = 0
+    g.last_wall = 0
+    g.wall_time = 0
+    g.wall_jumps = WALL_JUMPS
+    g.kick_time = 0
+}
+
 @overflow(wrap)
 fn climb(mut g: World, keys: u8, pressed: u8) -> bool needs { gbc.Console } {
     let up = keys & gbc.UP != 0
@@ -9,11 +22,13 @@ fn climb(mut g: World, keys: u8, pressed: u8) -> bool needs { gbc.Console } {
     let y = ((g.fy + 64) >> 7).to_u8()
     let on = collision(g.scene, x, y) & 240 == 16
     let below = y + 1 < g.height && collision(g.scene, x, y + 1) & 240 == 16
-    if (!on && !(down && below)) || keys & (gbc.LEFT | gbc.RIGHT) != 0 ||
-        pressed & JUMP_KEY != 0 {
+    let sideways = keys & (gbc.LEFT | gbc.RIGHT) != 0
+    let release = pressed & JUMP_KEY != 0 && (LADDER_JUMP || LADDER_DROP)
+    if (!on && !(down && below)) || (sideways && (LADDER_WALK || !g.climbing)) || release {
         g.climbing = false
         return false
     }
+    if !g.climbing { reset_platform(mut g) }
     g.climbing = true
     g.grounded = false
     g.vx = 0
@@ -23,6 +38,18 @@ fn climb(mut g: World, keys: u8, pressed: u8) -> bool needs { gbc.Console } {
     let speed = axis(keys, gbc.DOWN, gbc.UP, CLIMB_SPEED)
     if move_y(mut g, speed) { g.climbing = false }
     true
+}
+
+// A 16-pixel footprint reaches the block at the crest before its midpoint
+// leaves the incline. Ignore only the uphill face on that same row.
+@overflow(wrap)
+fn joins_ramp(mut g: World, x: u8, y: u8, right: bool) -> bool needs { gbc.Console } {
+    if !SLOPES || g.engine != PLATFORM || !g.grounded { return false }
+    if ((g.fy + 127) >> 7).to_u8() != y { return false }
+    let center = if right { x - 1 } else { x + 1 }
+    let tile = collision(g.scene, center, y) & 240
+    if right { return tile == 32 || tile == 96 }
+    tile == 48 || tile == 112
 }
 
 @overflow(wrap)
@@ -40,56 +67,140 @@ fn ramp(mut g: World, old_bottom: i16, row: i16) -> bool needs { gbc.Console } {
     let floor = (row << 7) + height
     let bottom = g.fy + 128
     if bottom < floor && (!g.grounded || floor - bottom > 128) { return false }
-    if old_bottom > floor + 128 || floor < 128 { return false }
+    if old_bottom - floor > 128 || floor < 128 { return false }
+    g.ramp_row = row.to_u8()
     g.fy = floor - 128
     true
+}
+
+fn drop_input(keys: u8, pressed: u8) -> bool {
+    if keys & gbc.DOWN == 0 { return false }
+    if DROP_INPUT == 0 { return true }
+    if DROP_INPUT == 1 { return pressed & gbc.DOWN != 0 }
+    if keys & JUMP_KEY == 0 { return false }
+    DROP_INPUT == 2 || pressed & (gbc.DOWN | JUMP_KEY) != 0
+}
+
+@overflow(wrap)
+fn platform_x(mut g: World, keys: u8) needs { gbc.Console } {
+    let running = PLAT_RUN && keys & PLAT_RUN_KEY != 0
+    let speed = if running { RUN_SPEED } else { WALK_SPEED }
+    let accel = if running { RUN_ACCEL } else { WALK_ACCEL }
+    let x = axis(keys, gbc.RIGHT, gbc.LEFT, speed)
+    if g.kick_time != 0 { g.kick_time -= 1 }
+    else if g.grounded || AIR_CONTROL {
+        if x != 0 { g.facing = if x > 0 { 0u8 } else { 1u8 } }
+        else if g.facing >= 2 { g.facing = 0 }
+        let drag = if g.grounded { WALK_DRAG } else { AIR_DRAG }
+        g.vx = approach(g.vx, x, accel, drag)
+    }
+    g.wall = 0
+    if g.wall_time != 0 { g.wall_time -= 1 }
+    if move_x(mut g, g.vx) {
+        if g.fx != 0 && g.fx < (g.width.to_i16() - 2) << 7 {
+            g.wall = if g.vx > 0 { 1i16 } else { -1i16 }
+            g.last_wall = g.wall
+            g.wall_time = COYOTE + 1
+        }
+        g.vx = 0
+    }
+}
+
+@overflow(wrap)
+fn takeoff(mut g: World, keys: u8, pressed: u8, ladder: bool) {
+    if g.grounded {
+        g.coyote = COYOTE + 1
+        g.extra = EXTRA_JUMPS
+        g.reduction = 0
+        g.wall_jumps = WALL_JUMPS
+    }
+    if JUMP && pressed & JUMP_KEY != 0 && (!ladder || LADDER_JUMP) { g.buffer = BUFFER + 1 }
+    if DROP_THROUGH && g.allow_drop && g.grounded && drop_input(keys, pressed) {
+        g.drop = 8
+        g.coyote = 0
+        g.buffer = 0
+    }
+    if g.buffer == 0 { return }
+    g.buffer -= 1
+    let height = JUMP_SPEED
+    if g.grounded || (ladder && LADDER_JUMP) { g.jump_type = 1 }
+    else if WALL_JUMP && g.wall_time != 0 && g.wall_jumps != 0 {
+        g.wall_jumps -= 1
+        g.wall_time = 0
+        g.jump_type = 3
+        let kick = clamp_pos(WALL_KICK + WALK_SPEED, 128)
+        g.vx = if g.last_wall > 0 { 0i16 - kick } else { kick }
+        g.facing = if g.last_wall > 0 { 1u8 } else { 0u8 }
+        g.kick_time = 15
+    } else if g.coyote != 0 { g.jump_type = 1 }
+    else if g.extra != 0 {
+        if g.extra != 255 { g.extra -= 1 }
+        g.reduction = clamp_pos(g.reduction + JUMP_REDUCTION, JUMP_SPEED)
+        height -= g.reduction
+        g.jump_type = 2
+    } else { return }
+    g.vy = 0i16 - height
+    g.jump_hold = HOLD_FRAMES
+    g.grounded = false
+    g.buffer = 0
+    g.coyote = 0
+}
+
+@overflow(wrap)
+fn fall(mut g: World, keys: u8) needs { gbc.Console } {
+    if g.vy >= 0 { g.jump_type = 0 }
+    if JUMP_BOOST != 0 && g.jump_hold != 0 && g.vy < 0 && keys & JUMP_KEY != 0 {
+        g.jump_hold -= 1
+        g.vy -= JUMP_BOOST
+        if g.vy < -128 { g.vy = -128 }
+    } else {
+        g.jump_hold = 0
+        let gravity = if g.vy < 0 && keys & JUMP_KEY != 0 { HOLD_GRAVITY } else { GRAVITY }
+        g.vy += gravity
+    }
+    if g.vy > MAX_FALL { g.vy = MAX_FALL }
+    if FLOAT && g.allow_float && !g.grounded && g.drop == 0 && g.vy >= 0 && keys & FLOAT_KEY != 0 {
+        g.vy = FLOAT_SPEED
+        g.jump_type = 4
+    }
+    if WALL_JUMP && WALL_SLIDE && g.wall != 0 && g.vy > SLIDE_SPEED { g.vy = SLIDE_SPEED }
+    let old_bottom = g.fy + 128
+    let hit = move_y(mut g, g.vy)
+    if SLOPES {
+        let previous = g.ramp_row
+        g.ramp_row = 0
+        if g.vy >= 0 {
+            let row = (g.fy + 128) >> 7
+            if ramp(mut g, old_bottom, row) || ramp(mut g, old_bottom, row - 1) { hit = true }
+            else if previous != 0 && g.grounded {
+                // Step out of the last fraction of the incline onto a flat top.
+                let middle = ((g.fx + 128) >> 7).to_u8()
+                if collision(g.scene, middle, previous) & 1 != 0 {
+                    g.fy = (previous.to_i16() - 1) << 7
+                    hit = true
+                }
+            }
+        }
+    }
+    g.grounded = hit && g.vy >= 0
+    if hit {
+        g.vy = 0
+        g.jump_type = 0
+        g.kick_time = 0
+    }
 }
 
 @overflow(wrap)
 fn platform(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     if g.drop != 0 { g.drop -= 1 }
+    let ladder = g.climbing
     if LADDERS && climb(mut g, keys, pressed) { return }
-    let running = PLAT_RUN && keys & PLAT_RUN_KEY != 0
-    let speed = if running { RUN_SPEED } else { WALK_SPEED }
-    let accel = if running { RUN_ACCEL } else { WALK_ACCEL }
-    let x = axis(keys, gbc.RIGHT, gbc.LEFT, speed)
-    if x != 0 { g.facing = if x > 0 { 0u8 } else { 1u8 } }
-    else if g.facing >= 2 { g.facing = 0 }
+    platform_x(mut g, keys)
     if pressed & PLAT_INTERACT != 0 {
         talk(mut g)
         if g.next { return }
     }
-    let drag = if g.grounded { WALK_DRAG } else { AIR_DRAG }
-    g.vx = approach(g.vx, x, accel, drag)
-    if move_x(mut g, g.vx) { g.vx = 0 }
-    if g.grounded {
-        g.coyote = COYOTE + 1
-        g.extra = EXTRA_JUMPS
-    }
-    if JUMP && pressed & JUMP_KEY != 0 { g.buffer = BUFFER + 1 }
-    let jump = g.buffer != 0 && (g.grounded || g.coyote != 0 || g.extra != 0)
-    if g.buffer != 0 { g.buffer -= 1 }
-    if jump && DROP_THROUGH && keys & gbc.DOWN != 0 && g.grounded {
-        g.drop = 8
-        g.coyote = 0
-        g.buffer = 0
-    } else if jump {
-        if !g.grounded && g.coyote == 0 { g.extra -= 1 }
-        g.vy = 0i16 - JUMP_SPEED
-        g.grounded = false
-        g.buffer = 0
-        g.coyote = 0
-    }
+    takeoff(mut g, keys, pressed, ladder)
     if g.coyote != 0 { g.coyote -= 1 }
-    let gravity = if g.vy < 0 && keys & JUMP_KEY != 0 { HOLD_GRAVITY } else { GRAVITY }
-    g.vy += gravity
-    if g.vy > MAX_FALL { g.vy = MAX_FALL }
-    let old_bottom = g.fy + 128
-    let hit = move_y(mut g, g.vy)
-    if SLOPES && g.vy >= 0 {
-        let row = (g.fy + 128) >> 7
-        if ramp(mut g, old_bottom, row) || ramp(mut g, old_bottom, row - 1) { hit = true }
-    }
-    g.grounded = hit && g.vy >= 0
-    if hit { g.vy = 0 }
+    fall(mut g, keys)
 }
