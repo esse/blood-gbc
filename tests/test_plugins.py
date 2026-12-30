@@ -358,3 +358,62 @@ def test_editor_math_is_static_and_bounded(tmp_path):
     for value in (True, "2", 2**53):
         with pytest.raises(PluginError, match="numeric arguments"):
             handler.expand({"a": value, "b": 1}, {})
+
+
+def test_local_control_flow_and_camera_helpers(tmp_path):
+    path = write(
+        tmp_path / "eventView.js",
+        """
+        module.exports = { id:"EVENT_VIEW", compile(input,h) {
+            let time = 3;
+            if (input.time) { time = Math.ceil(Number(input.time) * 60); }
+            let x = true, y = false;
+            switch(input.direction){
+                case "y": x = false;
+                case "both": y = true; break;
+                case "off": return;
+                default: { let time = 100; time = 99; }
+            }
+            h.cameraShakeScriptValue(x, y, time, 4);
+            h.cameraLock(Number(input.speed),["x"],["left"]);
+            h.variableSetToValue(String(12),Boolean(input.enabled) ? 1 : 0);
+        }};
+    """,
+    )
+    event = read_event(path)
+    for name, result in (("x", "horizontal"), ("y", "vertical"), ("both", "diagonal")):
+        shake, lock, flag = event.expand({"direction": name, "time": "0.25", "speed": "1.5"}, {})
+        assert shake["args"] == {
+            "shakeDirection": result,
+            "units": "frames",
+            "frames": 15,
+            "magnitude": 4,
+        }
+        assert lock["args"] == {"speed": 1.5, "axis": ["x"], "preventScroll": ["left"]}
+        assert flag["args"] == {"variable": "12", "value": 0}
+    assert event.expand({"direction": "off"}, {}) == []
+    assert event.expand({"speed": 0}, {})[0]["args"]["frames"] == 3
+    with pytest.raises(PluginError, match="Number"):
+        event.expand({"speed": "Infinity"}, {})
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "input.key = 8;",
+        "h.key = 8;",
+        "global = 8;",
+        "const x=1; x=2;",
+        "let result={n:1}; result.n = 2;",
+        "let env=process; env.exit();",
+    ],
+)
+def test_writes_are_confined_to_local_bindings(tmp_path, body):
+    path = write(
+        tmp_path / "eventWrite.js",
+        'module.exports = {id:"EVENT_WRITE", compile(input,h){' + body + "}};",
+    )
+    data = {"key": 1}
+    with pytest.raises(PluginError):
+        read_event(path).expand(data, {})
+    assert data == {"key": 1}

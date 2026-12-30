@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass
 
 import tree_sitter_javascript
@@ -88,6 +89,41 @@ def truth(value):
 @dataclass(frozen=True)
 class Helper:
     name: str
+
+
+@dataclass
+class Local:
+    """A lexical let binding, shared by nested blocks but never by invocations."""
+
+    value: object
+
+
+class BreakSwitch(Exception):
+    pass
+
+
+def convert(name, args):
+    if len(args) > 1:
+        raise PluginError(f"extra arguments to {name}")
+    value = args[0] if args else ""
+    if name == "Boolean":
+        return truth(value)
+    if name == "String":
+        if type(value) is float and value.is_integer():
+            return str(int(value))
+        return scalar(value)
+    if isinstance(value, str):
+        token = value.strip()
+        if not token:
+            return 0
+        if not re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", token):
+            raise PluginError("Number expects a decimal number")
+        value = float(token)
+    elif value is None or type(value) is bool:
+        return int(bool(value))
+    if type(value) not in (int, float) or not abs(value) <= 2**53 - 1:
+        raise PluginError("Number argument is out of range")
+    return int(value) if int(value) == value else value
 
 
 @dataclass(frozen=True)
@@ -336,7 +372,8 @@ class Expansion:
         if kind in ("identifier", "shorthand_property_identifier", "undefined"):
             name = text(node)
             if name in self.env:
-                return self.env[name]
+                value = self.env[name]
+                return value.value if isinstance(value, Local) else value
             if name in self.definitions:
                 return expr(self.definitions[name])
             raise PluginError(f"unknown plugin binding {name}")
@@ -402,8 +439,21 @@ class Expansion:
             if op in ("&&", "||", "??"):
                 return b
             return binary(op, a, b)
+        if kind == "assignment_expression":
+            target = field(node, "left")
+            binding = self.env.get(text(target)) if target.type == "identifier" else None
+            if not isinstance(binding, Local):
+                raise PluginError("assignment requires a local let binding")
+            binding.value = expr(field(node, "right"))
+            return binding.value
         if kind == "call_expression":
-            helper = expr(field(node, "function"))
+            callee = field(node, "function")
+            if callee.type == "identifier" and text(callee) in ("Number", "String", "Boolean"):
+                name = text(callee)
+                if name in self.env or name in self.definitions:
+                    raise PluginError(f"shadowed plugin conversion {name}")
+                return convert(name, [expr(n) for n in children(field(node, "arguments"))])
+            helper = expr(callee)
             args = [expr(n) for n in children(field(node, "arguments"))]
             if isinstance(helper, MathCall):
                 return helper.apply(args)
@@ -434,15 +484,51 @@ class Expansion:
                 return self.statement(field(node, "consequence"))
             if alternative := node.child_by_field_name("alternative"):
                 return self.statement(children(alternative)[0])
+        elif kind == "switch_statement":
+            return self.switch(node)
+        elif kind == "break_statement" and not children(node):
+            raise BreakSwitch
         elif kind in ("lexical_declaration", "variable_declaration"):
+            mutable = node.children[0].type == "let"
             for decl in children(node):
-                self.bind(field(decl, "name"), self.expression(field(decl, "value")))
+                name = field(decl, "name")
+                expr = decl.child_by_field_name("value")
+                value = self.expression(expr) if expr else UNDEFINED
+                if mutable and name.type == "identifier":
+                    value = Local(value)
+                self.bind(name, value)
         elif kind in ("expression_statement", "return_statement"):
             for expression in children(node):
                 self.expression(expression)
             return kind == "return_statement"
         elif kind != "empty_statement":
             raise PluginError(f"unsupported plugin statement {kind}")
+        return False
+
+    def switch(self, node):
+        value = self.expression(field(node, "value"))
+        cases = children(field(node, "body"))
+        self.remaining -= len(cases)
+        if self.remaining < 0:
+            raise PluginError("plugin switch limit exceeded")
+        start = len(cases)
+        for i, case in enumerate(cases):
+            if case.type == "switch_default":
+                start = i
+            elif binary("===", value, self.expression(field(case, "value"))):
+                start = i
+                break
+        saved = self.env.copy()
+        try:
+            # Consecutive labels share a body. Fall through until break or return.
+            for case in cases[start:]:
+                for item in case.children_by_field_name("body"):
+                    if self.statement(item):
+                        return True
+        except BreakSwitch:
+            pass
+        finally:
+            self.env = saved
         return False
 
 
@@ -499,6 +585,8 @@ class Event:
             else:
                 run.expression(body)
             return run.events
+        except BreakSwitch as err:
+            raise PluginError("break outside a plugin switch") from err
         except (ValueError, TypeError, ArithmeticError, RecursionError) as err:
             raise PluginError("unsupported plugin arguments or expression") from err
 
