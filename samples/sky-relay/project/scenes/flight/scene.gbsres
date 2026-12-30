@@ -77,5 +77,19 @@
   ],
   "playerHit1Script": [],
   "playerHit2Script": [],
-  "playerHit3Script": []
+  "playerHit3Script": [],
+  "parallax": [
+    {
+      "height": 3,
+      "speed": 128
+    },
+    {
+      "height": 5,
+      "speed": 2
+    },
+    {
+      "height": 0,
+      "speed": 0
+    }
+  ]
 }

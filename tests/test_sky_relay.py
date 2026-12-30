@@ -31,6 +31,9 @@ def relay(tmp_path_factory):
         "SHMUP",
         "TOPDOWN",
     ]
+    flight = report["scenes"][4]
+    assert flight["camera_bounds"] == {"left": 0, "right": 34, "top": 0, "bottom": 0}
+    assert [b["speed"] for b in flight["parallax"]] == [128, 2, 0]
     return build(tmp / "game", tmp / "relay.gbc", "SKY RELAY", banked=True)
 
 

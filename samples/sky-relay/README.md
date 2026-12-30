@@ -27,7 +27,7 @@ make sky-relay
 
 ## Look inside
 
-The [project](project.gbsproj) uses split resources. The [Relay plugin](plugins/Relay/plugin.json) supplies the spark and beacon sprites, the [Aerogram score](plugins/Relay/music/aerogram.uge), a [radio squelch](plugins/Relay/sounds/radio.wav) for the map lock and [Relay ping](plugins/Relay/events/eventRelayPing.js). Each hit invokes the plugin to add a point and briefly borrow pulse channel 1 for a tone. The score continues under the effect.
+The [project](project.gbsproj) uses split resources. The [Relay plugin](plugins/Relay/plugin.json) supplies the spark and beacon sprites, the [Aerogram score](plugins/Relay/music/aerogram.uge), a [radio squelch](plugins/Relay/sounds/radio.wav) for the map lock and [Relay ping](plugins/Relay/events/eventRelayPing.js). Each hit invokes the plugin to add a point and briefly borrow pulse channel 1 for a tone. The score continues under the effect. In the [flight scene](project/scenes/flight/scene.gbsres) the control hint stays fixed, the sun and clouds scroll at quarter speed and the city moves at full speed.
 
 To edit the generated Blood game, import once into a fresh directory.
 

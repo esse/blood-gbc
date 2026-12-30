@@ -39,6 +39,13 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                         "engine": scene["mode"],
                         "width": room.bg.width,
                         "height": room.bg.height,
+                        "camera_bounds": dict(
+                            zip(("left", "right", "top", "bottom"), room.bounds, strict=True)
+                        ),
+                        "parallax": [
+                            {"row": row, "height": height, "speed": speed}
+                            for row, height, speed in room.layers
+                        ],
                         "actors": len(scene["actors"]),
                         "triggers": len(scene["triggers"]),
                         "projectiles": len(room.events.shots),
