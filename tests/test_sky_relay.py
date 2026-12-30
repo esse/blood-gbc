@@ -61,12 +61,12 @@ def play(advance, read):
     yield "letter"
     assert press(4, "a", wait=15)[4] == 0
     press(8, "down", wait=8)
-    gantry = press(86, "right", wait=24)
+    gantry = press(86, "right", wait=52)
     assert gantry[0] == 2 and gantry[16:18] == [3, 1]
     press(39, "right")
     jump = press(20, "right", "a")
     assert jump[17] == 0 and 40 < jump[10] < 65
-    assert press(104, "right", wait=42)[0] == 3
+    assert press(104, "right", wait=70)[0] == 3
     yield "chart"
     # The host can deliver an edge on either side of the joypad poll.
     # Aim at the same pixel in each core using only directional input.
@@ -82,7 +82,7 @@ def play(advance, read):
         assert pos == target
     assert read(0x100, 3) == [3, 14, 6]
     yield "hover"
-    flight = press(4, "a", wait=32)
+    flight = press(4, "a", wait=59)
     assert flight[0] == 4 and flight[16] == 5 and flight[5] == 0
     before = presents()
     assert press(4, "a", wait=58)[5] == 1
@@ -96,7 +96,7 @@ def play(advance, read):
     for _ in range(8):
         if press(4, "a", wait=29)[5] == 3:
             break
-    summit = press(65)
+    summit = press(92)
     assert summit[0] == 5 and summit[5] == 3 and summit[16] == 0
     assert summit[8:16] == [40, 0, 96, 0, 0, 0, 0, 0]
     yield "summit"
@@ -106,7 +106,7 @@ def play(advance, read):
     yield "delivered"
     assert press(5, "a", wait=11)[4] == 1
     yield "replay"
-    replay = press(5, "a", wait=55)
+    replay = press(5, "a", wait=82)
     assert replay[:6] == title[:6] and read(0xF0, 1) == [1]
     yield "again"
 
@@ -163,6 +163,6 @@ def test_cannot_depart_without_the_letter(relay):
     with pyboy(relay, frames=210) as emu:
         for button, duration in (("a", 5), ("down", 10), ("right", 115)):
             emu.button(button, delay=duration)
-            emu.tick(duration + 32, True, False)
+            emu.tick(duration + 60, True, False)
         assert emu.memory[0xC100] == 1 and emu.memory[0xC104] == 1
         assert bytes(emu.memory[0x9C21:0x9C31]) == b"Pick up the mail"

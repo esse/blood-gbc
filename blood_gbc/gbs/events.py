@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import actors, animations, camera, history, scripts, shots, states, timers
+from . import actors, animations, camera, fades, history, scripts, shots, states, timers
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -121,6 +121,7 @@ class Events:
         self.walkers = set()
         self.owner = ""
         self.context = {}
+        self.fades = False
         self.camera_controls = False
         self.count = 0
         self.pages = 0
@@ -405,6 +406,12 @@ class Events:
         mode = self.scene["mode"]
         read = cmd == "EVENT_ENGINE_FIELD_STORE"
         value = args.get("value")
+        if key == "fade_style":
+            self.project.fades = True
+            if read:
+                return [f"{self.variable(value)} = g.fade_black.to_i16()"]
+            value = fades.style(self.project) if value is None else value
+            return [f"g.fade_black = if {self.expr(value)} != 0 {{ 1u8 }} else {{ 0u8 }}"]
         if mode in states.STATES and read:
             name = "plat" if mode == "PLATFORM" else "adv"
             if key in (name + "_state", name + "_next_state"):
@@ -554,8 +561,13 @@ class Events:
                 *["    " + line for line in body],
                 "}",
             ]
+        if cmd in ("EVENT_FADE_IN", "EVENT_FADE_OUT"):
+            return fades.transition(self, cmd == "EVENT_FADE_OUT", args.get("speed", 2))
+        if cmd == "EVENT_IDLE":
+            return ["game.idle(mut g)"]
         if cmd in history.COMMANDS:
-            return history.command(self.project, cmd)
+            prefix = fades.depart(self, args, pop=True) if cmd.startswith("EVENT_SCENE_POP") else []
+            return prefix + history.command(self.project, cmd)
         if cmd == "EVENT_SWITCH_SCENE":
             index = self.project.scene_index(args.get("sceneId"))
             result = [
@@ -565,7 +577,7 @@ class Events:
             ]
             if args.get("direction"):
                 result.append(f"g.facing = {direction(args['direction'])}")
-            return result + ["g.next = true", "return"]
+            return fades.depart(self, args) + result + ["g.next = true", "return"]
         if cmd == "EVENT_WAIT":
             frames = args.get("units") == "frames"
             count = scalar(args.get("frames", 1) if frames else args.get("time", 0.5))

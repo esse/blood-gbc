@@ -48,6 +48,7 @@ The screen is 160×144 pixels, or 20×18 visible 8×8 tiles, over a 32×32 tile 
 | `lookup(index, data)` | Read a byte at a 16-bit index from a slice. Useful for ROM-resident collision maps. |
 | `window(top, attr, data)` | Put a full-width text window on the second map at tile row `top`. Supply exactly `20 * (18 - top)` tile IDs or an empty slice to hide it. Overlapping sprites are hidden while the window is open. |
 | `scroll(x, y)` | Set the viewport's pixel offset for the next presentation. Each axis wraps at 256 pixels. |
+| `palette_step(colors, step, black)` | Load 128 bytes of little-endian RGB555 data, 32 background colors followed by 32 object colors. Step 0 restores the palette. Steps 1–5 fade to white (`black = 0`) or black (`black = 1`). Waits for the next VBlank while the LCD is on. |
 | `parallax(first_y, top_x, second_y, middle_x, top_y)` | Stage up to two horizontal splits at increasing multiples of eight pixels in 8–136. The upper bands share `top_y` and use their respective X offsets. The final band uses `scroll`. Set `second_y` to zero for two bands, or both split lines to zero for normal scrolling. |
 | `sprite(id, x, y, tile, attr)` | Set one 8×8 sprite in the shadow table. IDs are 0–39. Coordinates are top-left pixels. The runtime applies the hardware offsets of 8 and 16. |
 | `hide(id)` | Hide one sprite on the next presentation. |

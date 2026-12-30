@@ -225,13 +225,17 @@ class Graphics:
         self.obj = set()
         self.ui = window_palette(project, self.bg.palettes)
 
-    def upload(self):
+    def palettes(self):
+        yield "bg", self.bg.palettes
+        yield "obj", {n: palette(self.project, self.scene, n, True) for n in sorted(self.obj)}
+
+    def upload(self, *, colors=True):
         lines = []
-        obj = {n: palette(self.project, self.scene, n, True) for n in sorted(self.obj)}
-        for name, slots in (("bg", self.bg.palettes), ("obj", obj)):
-            for p, colors in slots.items():
-                for j, value in enumerate(colors):
-                    lines.append(f"    gbc.Console.{name}_color({4 * p + j}, 0x{value:04x})")
+        if colors:
+            for name, slots in self.palettes():
+                for p, values in slots.items():
+                    for j, value in enumerate(values):
+                        lines.append(f"    gbc.Console.{name}_color({4 * p + j}, 0x{value:04x})")
         lines.extend(tile_upload("tiles_alt", 0, self.bg.bitmap[:4096]))
         lines.extend(tile_upload("tiles", 128, self.bg.bitmap[4096:]))
         lines.extend(tile_upload("tiles", 0, self.sprites.bitmap[:512]))

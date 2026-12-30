@@ -39,6 +39,7 @@ ABI = {
     **MUSIC_ABI,
     **SCENE_ABI,
     "gbc_present": "void ()",
+    "gbc_palette_step": "void (ptr, i32, i8, i8)",
     "gbc_double_speed": "void ()",
     "gbc_screen_off": "void ()",
     "gbc_buttons": "i8 ()",
@@ -118,6 +119,7 @@ class Lowering(Asm):
         self.scenes = False
         self.double_speed = False
         self.parallax = False
+        self.palette_step = False
         self.music = False
         self.effects = False
         self.tracks = {}
@@ -366,6 +368,7 @@ class Lowering(Asm):
         elif name in ABI:
             self.scenes |= name in SCENE_ABI
             self.parallax |= name == "gbc_parallax"
+            self.palette_step |= name == "gbc_palette_step"
             self.double_speed |= name == "gbc_double_speed"
             self.music |= name in MUSIC_ABI
             self.effects |= name in ("gbc_effect", "gbc_sound_play")
@@ -567,6 +570,8 @@ def emit_program(module, functions, layout, banked) -> str:
     runtime = Path(__file__).with_name("runtime.asm").read_text()
     if asm.double_speed:
         runtime = "DEF DOUBLE_SPEED EQU 1\n" + runtime
+    if asm.palette_step:
+        runtime += Path(__file__).with_name("fade.asm").read_text()
     if asm.parallax:
         runtime = (
             "DEF PARALLAX EQU 1\n" + runtime + Path(__file__).with_name("parallax.asm").read_text()

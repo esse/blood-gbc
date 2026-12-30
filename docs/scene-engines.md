@@ -65,6 +65,12 @@ An actor in a collision group can run contact and player hit scripts on entry. `
 
 To change weapons during play, store a definition with `EVENT_LOAD_PROJECTILE_SLOT` and fire with `EVENT_LAUNCH_PROJECTILE_SLOT`. The five definition slots are numbered 0–4 in project JSON. They are separate from the five live projectiles. Reloading a definition changes the next shot. Shots already in flight keep their original art, behavior and collision group. An empty definition produces no shot. Scene changes clear both sets of slots.
 
+## Color transitions
+
+Rooms with a positive `autoFadeSpeed` enter through a five-step palette fade. The importer starts the fade before the room start script. For a manually timed reveal, set the automatic speed to null and put `EVENT_FADE_IN` in the room's start script. `EVENT_FADE_OUT` hides the scene. The `fadeSpeed` argument on scene switches and stack returns controls the outgoing transition. Missing switch speeds and zero select an instant change. Speeds 1–6 hold intermediate steps for 2, 4, 8, 16, 32 or 64 display frames.
+
+The `fade_style` field defaults to white (0). Set it to 1 for black. Scripts can also read and change the field. The [palette service](console.md) changes the background and object palettes together at VBlank. Movement pauses during a fade and timed audio continues. Explicit fade placement and automatic transition timing can differ from GB Studio. The [emulator tests](../tests/test_fades.py) compare each intermediate color against the original RGB555 image with scanline effects and sound enabled.
+
 ## Camera and parallax
 
 `scrollBounds` gives a rectangle in tiles that must fit the 20×18-tile screen inside the map. The report's `camera_bounds` lists the resulting allowable camera origins. Set or move the camera to a top-left position in tiles or pixels. An explicit pan releases following. Speed zero jumps to the target. Lock either or both axes to follow again, with optional directional scroll restrictions. Scripts can set bounds, offsets and dead zones, and apply horizontal, vertical or diagonal shake. The shooter continues its forced scroll.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import actors, animations, camera, engines, history, shots, states, timers
+from . import actors, animations, camera, engines, fades, history, shots, states, timers
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -91,6 +91,7 @@ def main_module(project):
     fields.extend(states.fields(project))
     fields.extend(timers.fields(project))
     fields.extend(history.fields(project))
+    fields.extend(fades.fields(project))
     fields.extend(camera.fields(project, project.modes.intersection(engines.CONTROLLERS)))
     fields.extend(animations.fields(project))
     fields.extend(actors.fields(project, count))
@@ -557,8 +558,15 @@ class Room:
             self.bodies["setup"].append(f"g.actor_mask[{i}] = 0")
         self.project.updates |= bool(self.bodies["scene_update"])
         self.bodies["setup"].append("load_art()")
+        tinted = fades.prepare(self)
         self.functions.append(
-            "\n".join(["fn load_art() needs { gbc.Console } {", *self.graphics.upload(), "}"])
+            "\n".join(
+                [
+                    "fn load_art() needs { gbc.Console } {",
+                    *self.graphics.upload(colors=not tinted),
+                    "}",
+                ]
+            )
         )
         for name, params, result in DISPATCH:
             self.functions.append(

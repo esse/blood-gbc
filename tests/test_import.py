@@ -56,7 +56,10 @@ def sail(press, state):
     assert state() == [1, 9, 14, 2, 0, 1, 0, 0]
     yield "island"
     press("down", 25)
-    assert state()[:2] == [0, 39]
+    assert state()[:3] == [0, 39, 10]
+    # Wait for the return fade, then step south on the pier explicitly.
+    press("down", 3)
+    assert state()[:3] == [0, 39, 11]
     assert state()[4:8] == [0, 1, 24, 0]
     press("left", 260)
     assert state()[:3] == [0, 1, 11]  # return trip across the 32-tile seam

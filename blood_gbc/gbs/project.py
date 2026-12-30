@@ -202,6 +202,7 @@ class Project:
     timers: dict[int, list[str]] = field(default_factory=dict)
     pause_events: bool = False
     history: bool = False
+    fades: bool = False
     updates: bool = False
     actor_masks: bool = False
     travel: bool = False
