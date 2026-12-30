@@ -223,6 +223,7 @@ class Project:
     ladders: bool = False
     slopes: bool = False
     shooter_walls: bool = False
+    reset_variables: bool = False
 
     @property
     def screen_triggers(self):

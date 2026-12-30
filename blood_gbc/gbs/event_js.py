@@ -234,6 +234,10 @@ PROJECTILE_LAUNCH = {
 SIMPLE = {
     "variableInc": ("INC_VALUE", "variable"),
     "variableDec": ("DEC_VALUE", "variable"),
+    "variableSetToTrue": ("SET_TRUE", "variable"),
+    "variableSetToFalse": ("SET_FALSE", "variable"),
+    "variablesReset": ("RESET_VARIABLES", ""),
+    "arraySetToScriptValues": ("ARRAY_SET", "array values"),
     "variableSetToValue": ("SET_VALUE", "variable value"),
     "variableSetToScriptValue": ("SET_VALUE", "variable value"),
     "actorActivate": ("ACTOR_ACTIVATE", "actorId"),
@@ -392,6 +396,48 @@ class Expansion:
             self.emit(
                 "TEXT", text=arg(0, " "), avatarId=arg(1), closeWhen=arg(12), closeButton=arg(13)
             )
+        elif name == "textChoice":
+            labels = arg(1, {})
+            if not isinstance(labels, dict):
+                raise PluginError("textChoice expects a pair of labels")
+            self.emit(
+                "CHOICE",
+                variable=arg(0),
+                trueText=labels.get("trueText"),
+                falseText=labels.get("falseText"),
+            )
+        elif name == "textMenu":
+            choices = arg(1)
+            if not isinstance(choices, list) or not 2 <= len(choices) <= 8:
+                raise PluginError("textMenu expects two to eight labels")
+            self.emit(
+                "MENU",
+                variable=arg(0),
+                items=len(choices),
+                layout=arg(2),
+                cancelOnLastOption=arg(3),
+                cancelOnB=arg(4),
+                **{f"option{i}": value for i, value in enumerate(choices, 1)},
+            )
+        elif name == "arrayForEach":
+            self.emit(
+                "ARRAY_FOR_EACH",
+                {"true": self.path(arg(2, []))},
+                variable=arg(0),
+                array=arg(1),
+            )
+        elif name == "caseVariableConstValue":
+            options = arg(1)
+            if not isinstance(options, list) or not 1 <= len(options) <= 16:
+                raise PluginError("expected one to sixteen switch cases")
+            values = {}
+            branches = {"false": self.path(arg(2, []))}
+            for i, option in enumerate(options):
+                if not isinstance(option, dict) or "value" not in option:
+                    raise PluginError("invalid switch case")
+                values[f"value{i}"] = option["value"]
+                branches[f"true{i}"] = self.path(option.get("branch", []))
+            self.emit("SWITCH", branches, variable=arg(0), choices=len(options), **values)
         elif name == "getNextLabel":
             return Label()
         elif name in ("labelDefine", "labelGoto"):
@@ -414,6 +460,15 @@ class Expansion:
             self.emit("VARIABLE_MATH", vectorX=arg(0), value=arg(2), operation=op[1:].lower())
         elif name == "variableAdd":
             self.emit("VARIABLE_MATH", vectorX=arg(0), value=arg(1), operation="add")
+        elif name in ("variableAddFlags", "variableClearFlags"):
+            flags = arg(1)
+            if type(flags) is not int or not 0 <= flags <= 65535:
+                raise PluginError("expected a 16-bit flag mask")
+            self.emit(
+                "ADD_FLAGS" if name == "variableAddFlags" else "CLEAR_FLAGS",
+                variable=arg(0),
+                **{f"flag{i + 1}": bool(flags & (1 << i)) for i in range(16)},
+            )
         elif name == "variableCopy":
             self.emit("SET_VALUE", variable=arg(0), value={"type": "variable", "value": arg(1)})
         elif name in ("actorSetActive", "actorSetById"):
@@ -425,6 +480,18 @@ class Expansion:
         elif name == "actorSetCollisions":
             suffix = "ENABLE" if truth(arg(0)) else "DISABLE"
             self.emit("ACTOR_COLLISIONS_" + suffix, actorId=self.actor)
+        elif name in ("actorSetPositionToVariables", "actorMoveToVariables"):
+            self.emit(
+                "ACTOR_MOVE_TO" if name == "actorMoveToVariables" else "ACTOR_SET_POSITION",
+                actorId=self.actor,
+                x={"type": "variable", "value": arg(0)},
+                y={"type": "variable", "value": arg(1)},
+                units=arg(2, "tiles"),
+            )
+        elif name == "actorSetFrameToVariable":
+            self.emit(
+                "ACTOR_SET_FRAME", actorId=self.actor, frame={"type": "variable", "value": arg(0)}
+            )
         elif name in ACTIVE_ACTOR:
             command, names = ACTIVE_ACTOR[name]
             if len(args) > len(names.split()):
@@ -463,15 +530,33 @@ class Expansion:
             )
         elif name == "whileScriptValue":
             self.emit("LOOP_WHILE", {"true": self.path(arg(1, []))}, condition=arg(0))
-        elif name == "ifVariableCompareScriptValue":
+        elif name in ("ifVariableCompareScriptValue", "ifVariableCompare", "ifVariableValue"):
             op = arg(1)
             if op not in (".EQ", ".NE", ".GT", ".LT", ".GTE", ".LTE"):
                 raise PluginError("unsupported variable comparison")
             var = arg(0)
             if not isinstance(var, dict):
                 var = {"type": "variable", "value": var}
-            condition = {"type": op[1:].lower(), "valueA": var, "valueB": arg(2)}
+            right = arg(2)
+            if name == "ifVariableCompare" and not isinstance(right, dict):
+                right = {"type": "variable", "value": right}
+            condition = {"type": op[1:].lower(), "valueA": var, "valueB": right}
             self.emit("IF", paths(3), condition=condition)
+        elif name == "ifVariableBitwiseValue":
+            flags = arg(2)
+            if arg(1) != ".B_AND" or type(flags) is not int or not 0 <= flags <= 65535:
+                raise PluginError("expected a 16-bit bitwise AND mask")
+            mask = flags if flags < 32768 else flags - 65536
+            var = {"type": "variable", "value": arg(0)}
+            self.emit("IF", paths(3), condition={"type": "band", "valueA": var, "valueB": mask})
+        elif name == "ifDeviceCGB":
+            self.emit("IF_COLOR_SUPPORTED", paths(0))
+        elif name == "ifDeviceSGB":
+            self.emit("IF_DEVICE_SGB", paths(0))
+        elif name == "ifCurrentSceneIs":
+            self.emit("IF_CURRENT_SCENE_IS", paths(1), sceneId=arg(0))
+        elif name == "ifValueInArray":
+            self.emit("IF_VALUE_IN_ARRAY", paths(2), value=arg(0), array=arg(1))
         elif name == "ifScriptValue":
             self.emit("IF", paths(1), condition=arg(0))
         elif name == "ifInput":
@@ -661,7 +746,10 @@ class Expansion:
                 if (
                     n.type == "arrow_function"
                     and isinstance(helper, Helper)
-                    and (helper.name.startswith("if") or helper.name == "whileScriptValue")
+                    and (
+                        helper.name.startswith("if")
+                        or helper.name in ("whileScriptValue", "arrayForEach")
+                    )
                 ):
                     args.append(n)
                 else:

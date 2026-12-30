@@ -107,6 +107,13 @@ def main_module(project):
         fields.append((array["field"], f"[i16; {length}]", f"[0; {length}]"))
     music = ""
     handlers = history.helpers(project, project.modes.intersection(engines.CONTROLLERS))
+    if project.reset_variables:
+        # Keep script arguments and entity-local variables alive.
+        resets = [f"g.vars[{i}] = 0" for key, i in project.variables.items() if ":" not in key]
+        for key, item in project.arrays.items():
+            if ":" not in key:
+                resets.append(f"for i in 0..{item['length']} {{ g.{item['field']}[i] = 0 }}")
+        handlers += "\n\n" + function("reset_variables", "mut g: World", resets, public=True)
     reset_input = ""
     inputs = ""
     if project.input_events:

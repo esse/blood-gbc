@@ -244,3 +244,74 @@ def test_state_helpers_translate_private_callbacks(tmp_path, kind):
     assert attach["children"]["script"] == child
     assert attach["args"]["event"] == detach["args"]["event"] == "groundStart"
     assert detach["command"] == f"EVENT_REMOVE_{mode}_CALLBACK_SCRIPT"
+
+
+@pytest.mark.parametrize("runtime", [False, True])
+def test_shared_helper_mapping_and_reset(tmp_path, runtime):
+    project = embedded(tmp_path, scene={"script": [command("SCORE")]})
+    data = json.loads(project.read_text())
+    data["variables"] = [{"id": "4", "type": "array", "length": 3}]
+    write(project, data)
+    event(
+        tmp_path / "plugins/Stars/events",
+        """
+        h.variableSetToValue("0", 0);
+        h.variableSetToValue("L0", 2);
+        h.arraySetToScriptValues("4", [2,3,7]);
+        h.arrayForEach("1", "4", () => {
+          h.variablesScriptValueOperation("0", ".ADD", {type:"variable", value:"1"});
+        });
+        h.variableAddFlags("2", 32771);
+        h.variableClearFlags("2", 1);
+        h.ifVariableBitwiseValue("2", ".B_AND", 32768, () => h.variableInc("0"));
+        h.ifDeviceCGB(() => h.variableInc("0"));
+        h.ifDeviceSGB(() => h.variableDec("0"));
+        h.ifCurrentSceneIs(h.scene.id, () => h.variableInc("0"));
+        h.ifValueInArray(7, "4", () => h.variableInc("0"));
+        h.variableSetToTrue("3");
+        h.ifVariableValue("3", ".EQ", 1, () => h.variableInc("0"));
+        h.variableSetToFalse("3");
+        h.ifVariableCompare("3", ".LT", "1", () => h.variableInc("0"));
+        h.inputScriptSet("a",true,[
+            {command:"EVENT_RESET_VARIABLES",args:{}},
+            {command:"EVENT_SET_VALUE",args:{variable:"0",value:{type:"variable",value:"L0"}}},
+            {command:"EVENT_IF_VALUE_IN_ARRAY",args:{array:"4",value:7},
+             children:{true:[{command:"EVENT_INC_VALUE",args:{variable:"0"}}]}}
+        ]);
+        """,
+    )
+    out = tmp_path / "port"
+    import_project(project, out, strict=True, javascript=runtime)
+    rom = build(out, tmp_path / "arrays.gbc", "ARRAYS", banked=True)
+
+    def verify(press):
+        assert press(5)[5] == 18
+        press(5, "a")
+        assert press(6)[5] == 2
+
+    run_controller(rom, verify)
+
+
+def test_switch_menu_choice_and_actor_variable_helpers(tmp_path):
+    path = event(
+        tmp_path,
+        """
+        const {isConstScriptValue} = require("shared/lib/scriptValue/types");
+        const values = [1,2].map(n => ({type:"number",value:n})).filter(isConstScriptValue);
+        h.caseVariableConstValue("0", values.map(value => ({value,branch:[]})), []);
+        h.textMenu("1", ["Go", "Stay"], "dialogue", true, false);
+        h.textChoice("2", { trueText:"Yes", falseText:"No" });
+        h.actorSetActive("npc");
+        h.actorSetFrameToVariable("1");
+        h.actorSetPositionToVariables("1", "2");
+        h.actorMoveToVariables("2", "1", "pixels");
+        """,
+    )
+    with JavaScript() as runtime:
+        switch, menu, choice, frame, position, move = runtime.read_event(path).expand({}, {})
+    assert switch["args"]["choices"] == 2 and switch["args"]["value1"]["value"] == 2
+    assert menu["args"]["option2"] == "Stay" and not menu["args"]["cancelOnB"]
+    assert choice["args"]["trueText"] == "Yes"
+    assert frame["args"]["actorId"] == position["args"]["actorId"] == "npc"
+    assert move["args"]["x"] == {"type": "variable", "value": "2"}
+    assert move["args"]["units"] == "pixels"

@@ -256,6 +256,8 @@ class Events:
             return f"game.contains({name}, {self.expr(args.get('value', 0))})"
         if command == "EVENT_IF_COLOR_SUPPORTED":
             return "true"
+        if command == "EVENT_IF_DEVICE_SGB":
+            return "false"  # This is a CGB-only cartridge.
         if command == "EVENT_IF_CURRENT_SCENE_IS":
             return f"g.scene == {self.project.scene_index(args.get('sceneId'))}"
         if command == "EVENT_IF_FLAGS_COMPARE":
@@ -601,6 +603,9 @@ class Events:
                 raise CompileError("too many music routines (maximum 255)")
             handlers.append((slot, target))
             return [f"g.routines[{slot}] = {len(handlers)}"]
+        if cmd == "EVENT_RESET_VARIABLES":
+            self.project.reset_variables = True
+            return ["game.reset_variables(mut g)"]
         if cmd == "EVENT_ARRAY_SET":
             name, length = self.array(args.get("array"))
             values = args.get("values", [])

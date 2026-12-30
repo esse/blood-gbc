@@ -67,10 +67,11 @@ An event can also inspect `helpers.entityType` (scene, actor or trigger), `helpe
 
 | Purpose | Supported helpers |
 | --- | --- |
-| Dialogue, script flow and input | `textDialogue`, `waitScriptValue`, `wait` (frames), `compileEvents`, `callScript`, `scriptEnd`, `inputAwait`, `inputScriptSet`, `inputScriptRemove`, `ifInput`, `ifScriptValue`, `ifVariableTrue`, `ifVariableFalse`, `ifVariableCompareScriptValue` |
+| Dialogue, script flow and input | `textDialogue`, `textChoice`, `textMenu`, `waitScriptValue`, `wait` (frames), `compileEvents`, `callScript`, `scriptEnd`, `inputAwait`, `inputScriptSet`, `inputScriptRemove`, `ifInput`, `ifScriptValue`, `ifVariableTrue`, `ifVariableFalse`, `ifVariableCompareScriptValue` |
 | Script loops | `whileScriptValue`, `getNextLabel`, `labelDefine`, `labelGoto` |
-| Variables | `variableSetToValue`, `variableSetToScriptValue`, `variableCopy`, `variableInc`, `variableDec`, `variableAdd`, `variablesScriptValueOperation` |
-| Actor selection and movement | `actorSetActive`, `actorSetById`, `actorActivate`, `actorDeactivate`, `actorInvoke`, `actorGetPosition`, `actorSetPosition`, `actorSetPositionToScriptValues`, `actorSetPositionRelativeByScriptValues`, `actorMoveToScriptValues`, `actorMoveRelativeByScriptValues`, `actorPush`, `actorSetMovementSpeed`, `actorSetCollisions`, `actorSetBoundToScriptValues`, `playerBounce` |
+| Arrays and conditions | `arraySetToScriptValues`, `arrayForEach`, `ifValueInArray`, `caseVariableConstValue`, `ifVariableBitwiseValue`, `ifVariableCompare`, `ifVariableValue`, `ifDeviceCGB`, `ifDeviceSGB`, `ifCurrentSceneIs` |
+| Variables | `variableSetToTrue`, `variableSetToFalse`, `variableAddFlags`, `variableClearFlags`, `variablesReset`, `variableSetToValue`, `variableSetToScriptValue`, `variableCopy`, `variableInc`, `variableDec`, `variableAdd`, `variablesScriptValueOperation` |
+| Actor selection and movement | `actorSetActive`, `actorSetById`, `actorActivate`, `actorDeactivate`, `actorInvoke`, `actorGetPosition`, `actorSetPosition`, `actorSetPositionToScriptValues`, `actorSetPositionRelativeByScriptValues`, `actorMoveToVariables`, `actorSetPositionToVariables`, `actorSetFrameToVariable`, `actorMoveToScriptValues`, `actorMoveRelativeByScriptValues`, `actorPush`, `actorSetMovementSpeed`, `actorSetCollisions`, `actorSetBoundToScriptValues`, `playerBounce` |
 | Actor conditions | `ifActorAtPositionByScriptValues`, `ifActorDirectionScriptValue`, `ifActorRelativeToActor`, `ifActorDistanceScriptValueFromActor` |
 | Poses and updates | `actorGetDirection`, `actorSetDirection`, `actorSetDirectionToScriptValue`, `actorSetState`, `actorSetFrame`, `actorSetFrameToScriptValue`, `actorSetAnimate`, `actorSetAnimationSpeed`, `actorShow`, `actorHide`, `actorStartUpdate`, `actorStopUpdate` |
 | Color | `fadeIn`, `fadeOut`, `paletteSetBackground`, `paletteSetSprite`, `paletteSetUI` |

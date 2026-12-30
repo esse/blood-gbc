@@ -39,6 +39,10 @@
     const api = { l10n, readFile, readText, readJSON: path => parse(readText(path)) };
     const builtins = new Map([
       ["plugin-api", api],
+      ["shared/lib/scriptValue/types", {
+        isConstScriptValue: v => (v?.type === "number" && typeof v.value === "number")
+          || (v?.type === "constant" && typeof v.value === "string")
+      }],
       ["../helpers/l10n", l10n],
       ["../helpers/trimlines", trimLines],
       ["shared/lib/helpers/trimlines", trimLines],
