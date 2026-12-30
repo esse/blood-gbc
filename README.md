@@ -88,9 +88,9 @@ pyboy build/my-harbor.gbc
 
 The [import guide](docs/gb-studio.md) covers GB Studio 3 embedded projects and GB Studio 4 split resources. The [scene controllers](docs/scene-engines.md) support Top Down, Adventure, Platformer, Point and Click, Shoot ’Em Up and Logo. Review `import.json` for the selected engines, assets and warnings. Use `--strict` to stop on warnings.
 
-Imported projects can use [three battery save slots](docs/gb-studio.md#battery-saves), [math expressions and data tables](docs/gb-studio.md#expressions-and-data). Use `--mbc5` for a game with save events. Try **Select** in flight and again at the title in [Crosswind](samples/crosswind/README.md) to save and resume.
+Imported projects can use [three battery save slots](docs/gb-studio.md#battery-saves) and [math expressions and data tables](docs/gb-studio.md#expressions-and-data). Use `--mbc5` for a game with save events. Try **Select** in flight and again at the title in [Crosswind](samples/crosswind/README.md) to save and resume.
 
-The importer reads [plugin asset packs and event modules](docs/plugins.md). It can translate common JavaScript helpers statically. For full JavaScript syntax, pass [`--javascript`](docs/plugins.md#run-javascript-during-import) to run event modules in QuickJS at import time. For trusted [native engine plugins and patches](docs/native.md), run `make setup-native` and pass `--native`. Supply a local patch baseline with `--engine DIR`. The SDCC bridge can [pack native controllers into multiple MBC5 banks](docs/native.md#controller-banks). It supports scene hooks, actor state, engine fields and native event calls. Arbitrary GBVM bytecode still needs a port.
+The importer reads [plugin asset packs and event modules](docs/plugins.md). It can translate common JavaScript helpers statically. Pass [`--javascript`](docs/plugins.md#run-javascript-during-import) to execute trusted event modules in QuickJS at import time, including asynchronous imports. For trusted [native engine plugins and patches](docs/native.md), run `make setup-native` and pass `--native`. Supply a local patch baseline with `--engine DIR`. The SDCC bridge can [pack native controllers into multiple MBC5 banks](docs/native.md#controller-banks). It supports scene hooks, actor state, engine fields and native event calls. Arbitrary GBVM bytecode still needs a port.
 
 ## Add music and sound
 
@@ -122,7 +122,8 @@ Indirect calls, arbitrary host services, operating-system I/O and the task runti
 ```sh
 make test
 make test-all
-BLOOD_GBC_EXHAUSTIVE=1 BLOOD_GBC_SAMPLES=8192 BLOOD_GBC_FLOAT_SAMPLES=8192 make test-all
+BLOOD_GBC_EXHAUSTIVE=1 BLOOD_GBC_ALL_HALVES=1 BLOOD_GBC_SOAK=1 \
+  BLOOD_GBC_SAMPLES=8192 BLOOD_GBC_FLOAT_SAMPLES=8192 make test-all
 ```
 
 `make test` builds ROMs and runs headless [PyBoy](https://github.com/Baekalfen/PyBoy) tests. It includes [mGBA](https://mgba.io/) and [Gambatte](https://github.com/libretro/gambatte-libretro) checks when their libretro cores are available. `make test-all` requires all three emulators, checks Python formatting and verifies that the generated art matches its source. On Ubuntu install `libretro-mgba` and `libretro-gambatte`, or point `MGBA_CORE` and `GAMBATTE_CORE` at their shared libraries. No display server or external boot ROM is required.
@@ -139,4 +140,6 @@ On Ubuntu 24.04 with the shared library dependencies available, the cores can al
 make test-all
 ```
 
-The suite feeds operands to running cartridges, compares results with Python, NumPy and the host math library, checks allocator reuse and visible trap screens, and captures audio samples. It exercises nested calls across four switchable banks and exchanges a 32 KiB battery image between PyBoy and each libretro core. All three emulators solve Wisp Lake, run Orbit Desk, take the ferry in Kite Harbor and complete the six-scene Sky Relay route. Tests check tracker pitch, stereo routing, sound priority, wave restoration and bank changes during playback. Video tests compare every pixel at fixed input checkpoints on the native RGB555 grid. Physical cartridge behavior remains unverified.
+The suite feeds operands to running cartridges, compares results with Python, NumPy and the host math library, checks allocator reuse and visible trap screens, and captures audio samples. It exercises nested calls across four switchable banks and exchanges a 32 KiB battery image between PyBoy and each libretro core. All three emulators solve Wisp Lake, run Orbit Desk, take the ferry in Kite Harbor, complete the six-scene Sky Relay route and resume a saved Crosswind flight after a cold boot. Tests check tracker pitch, stereo routing, sound priority, wave restoration and bank changes during playback. Video tests compare every pixel at fixed input checkpoints on the native RGB555 grid. Physical cartridge behavior remains unverified.
+
+For independent comparisons with your own local GB Studio checkout, see the [JavaScript event checks](docs/plugins.md#compare-with-gb-studio-event-modules), [native controller routes](docs/native.md#compatibility-checks) and [hUGEDriver trace comparison](docs/music.md#verify-the-conversion). These optional checks run code from the directories you supply. Use a trusted checkout.
