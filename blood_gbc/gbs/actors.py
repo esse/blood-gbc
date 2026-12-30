@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import math
+
 from .. import CompileError
 from ..driver import PACKAGE
 from . import boxes, camera
 from .animations import slot
 from .engines import CONTROLLERS, pushes
 from .project import direction, number
+from .source import indent
 
 COMMANDS = {
     "EVENT_ACTOR_ACTIVATE",
     "EVENT_ACTOR_DEACTIVATE",
     "EVENT_ACTOR_HIDE",
     "EVENT_ACTOR_SHOW",
+    "EVENT_ACTOR_EFFECTS",
     "EVENT_ACTOR_SET_DIRECTION",
     "EVENT_ACTOR_GET_DIRECTION",
     "EVENT_ACTOR_GET_POSITION",
@@ -100,12 +104,13 @@ def choices(args, key, allowed, default):
     return value
 
 
-def visibility(events, index, cmd):
+def visibility(events, index, cmd, *, refresh=True):
     # Hide and deactivate are independent on an NPC. Re-activating an
     # intentionally hidden actor should not make it appear, or vice versa.
     hide = cmd in ("EVENT_ACTOR_HIDE", "EVENT_ACTOR_DEACTIVATE")
+    draw = ["game.idle(mut g)"] if refresh else []
     if index is None:
-        return [f"g.player_visible = {str(not hide).lower()}", "game.idle(mut g)"]
+        return [f"g.player_visible = {str(not hide).lower()}", *draw]
     events.project.actor_masks = True
     events.masked_actors.add(index)
     flag = 2 if cmd.endswith("ACTIVATE") else 1
@@ -113,13 +118,75 @@ def visibility(events, index, cmd):
     return [
         f"g.actor_mask[{index}] {change}",
         f"g.visible[{index}] = g.actor_mask[{index}] == 0",
-        "game.idle(mut g)",
+        *draw,
+    ]
+
+
+def effect(events, index, args):
+    kind = args.get("effect", "flicker")
+    counter = f"effect_{events.count}"
+    if kind == "flicker":
+        if args.get("timeUnits") == "frames":
+            frames = number(args.get("frames", 30), "flicker frames", 3600)
+        else:
+            seconds = args.get("time", 0.5)
+            if type(seconds) not in (int, float) or not 0 <= seconds <= 60:
+                raise CompileError("flicker duration must be in 0..60 seconds")
+            frames = math.ceil(seconds * 60)
+        if not frames:
+            return []
+        # A cycle always displays both halves, including a partial final cycle.
+        return [
+            f"for {counter} in 0..{(frames + 3) // 4} {{",
+            *indent(visibility(events, index, "EVENT_ACTOR_HIDE")),
+            "    game.idle(mut g)",
+            *indent(visibility(events, index, "EVENT_ACTOR_SHOW")),
+            "    game.idle(mut g)",
+            "}",
+        ]
+    if kind not in ("splitIn", "splitOut"):
+        raise CompileError(f"unknown actor effect {kind!r}")
+    distance = number(args.get("distance", 20), "split distance", 80, 1)
+    units = args.get("units", "pixels")
+    if units not in ("tiles", "pixels"):
+        raise CompileError("split distance requires tiles or pixels")
+    travel = distance * (128 if units == "tiles" else 16)
+    velocity = speed(args.get("speed", 2))
+    if not velocity:
+        raise CompileError("split effect requires a nonzero speed")
+    steps = max(1, travel // velocity)
+    events.project.sprite_split = True
+    events.animations.split.add(index)
+    events.animations.select(index, "")
+    inward = kind == "splitIn"
+    activate = visibility(events, index, "EVENT_ACTOR_ACTIVATE", refresh=False) if inward else []
+    deactivate = (
+        [] if inward else visibility(events, index, "EVENT_ACTOR_DEACTIVATE", refresh=False)
+    )
+    phase = f"{counter}.to_i16()"
+    if inward:
+        phase = f"({steps}i16 - {phase})"
+    # Alternate the rendered position each frame. Keep the hitbox, camera
+    # focus and script-visible world position fixed while the effect plays.
+    return [
+        *activate,
+        f"g.split_target = {slot(index)}",
+        f"for {counter} in 0..{steps} {{",
+        f"    g.split_x = ({phase} * {travel // steps}) >> 4",
+        "    game.idle(mut g)",
+        "    g.split_x = -g.split_x",
+        "    game.idle(mut g)",
+        "}",
+        "g.split_x = 0",
+        *deactivate,
     ]
 
 
 def event(events, cmd, args):
     index = events.actor_index(args.get("actorId"))
     actor = slot(index)
+    if cmd == "EVENT_ACTOR_EFFECTS":
+        return effect(events, index, args)
     if cmd == "EVENT_ACTOR_SET_COLLISION_BOX":
         return boxes.change(events, index, args)
     if cmd in (

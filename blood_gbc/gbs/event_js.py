@@ -250,6 +250,9 @@ SIMPLE = {
     "variableSetToScriptValue": ("SET_VALUE", "variable value"),
     "actorActivate": ("ACTOR_ACTIVATE", "actorId"),
     "actorDeactivate": ("ACTOR_DEACTIVATE", "actorId"),
+    "spritesShow": ("SHOW_SPRITES", ""),
+    "spritesHide": ("HIDE_SPRITES", ""),
+    "playerSetSprite": ("PLAYER_SET_SPRITE", "spriteSheetId"),
     "actorSetFrameToScriptValue": ("ACTOR_SET_FRAME", "actorId frame"),
     "actorMoveToScriptValues": (
         "ACTOR_MOVE_TO",
@@ -300,6 +303,7 @@ ACTIVE_ACTOR = {
     "actorSetDirection": ("SET_DIRECTION", "direction"),
     "actorSetPosition": ("SET_POSITION", "x y units"),
     "actorSetState": ("SET_STATE", "spriteStateId loopAnim"),
+    "actorSetSprite": ("SET_SPRITE", "spriteSheetId"),
     "actorGetDirection": ("GET_DIRECTION", "direction"),
     "actorGetPosition": ("GET_POSITION", "vectorX vectorY units"),
     "actorPush": ("PUSH", "continue"),
@@ -496,6 +500,23 @@ class Expansion:
             self.emit("VARIABLE_MATH", vectorX=arg(0), other="var", vectorY=arg(1))
         elif name in ("actorSetActive", "actorSetById"):
             self.actor = arg(0)
+        elif name == "actorFXFlicker":
+            self.emit(
+                "ACTOR_EFFECTS",
+                actorId=arg(0),
+                effect="flicker",
+                timeUnits="frames",
+                frames=arg(1, 30),
+            )
+        elif name in ("actorFXSplitIn", "actorFXSplitOut"):
+            self.emit(
+                "ACTOR_EFFECTS",
+                actorId=arg(0),
+                effect="splitIn" if name.endswith("In") else "splitOut",
+                distance=arg(1, 20),
+                speed=arg(2, 2),
+                units=arg(3, "pixels"),
+            )
         elif name in ("actorHide", "actorShow"):
             self.emit(
                 "ACTOR_HIDE" if name == "actorHide" else "ACTOR_SHOW", actorId=arg(0, self.actor)

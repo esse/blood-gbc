@@ -10,6 +10,7 @@ from .. import CompileError
 from . import (
     actors,
     animations,
+    boxes,
     camera,
     checkpoints,
     expressions,
@@ -819,10 +820,17 @@ class Events:
                 "EVENT_DEC_VALUE": "-= 1",
             }
             return [f"{variable} {change[cmd]}"]
+        if cmd in ("EVENT_HIDE_SPRITES", "EVENT_SHOW_SPRITES"):
+            self.project.sprite_visibility = True
+            return ["g.sprites_hidden = " + ("true" if cmd == "EVENT_HIDE_SPRITES" else "false")]
         if cmd in animations.COMMANDS:
-            return self.animations.event(
-                self.actor_index(args.get("actorId")), cmd, args, self.expr
+            index = (
+                None if cmd == "EVENT_PLAYER_SET_SPRITE" else self.actor_index(args.get("actorId"))
             )
+            body = self.animations.event(index, cmd, args, self.expr)
+            if cmd in ("EVENT_ACTOR_SET_SPRITE", "EVENT_PLAYER_SET_SPRITE"):
+                body += boxes.replace_sheet(self, index, args["spriteSheetId"])
+            return body
         if cmd == "EVENT_ACTOR_INVOKE":
             target = self.actor_index(args.get("actorId"))
             if target is None:

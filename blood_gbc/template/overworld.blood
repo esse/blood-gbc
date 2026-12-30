@@ -121,6 +121,7 @@ fn show(mut g: World, cx: u16, cy: u16, x: u8, y: u8, walking: bool) needs { gbc
     gbc.Console.clear_sprites()
     gbc.Console.scroll(cx.to_u8(), cy.to_u8())
     scene_draw(mut g, cx, cy, x, y, walking)
+    // HIDE_SPRITES
     gbc.Console.write(0, g.scene)
     gbc.Console.write(1, g.x)
     gbc.Console.write(2, g.y)

@@ -65,6 +65,7 @@ def import_project(
                         "triggers": len(scene["triggers"]),
                         "projectiles": len(room.events.shots),
                         "sprite_parts": room.slots,
+                        "sprite_states": room.events.animations.layout(),
                         "background_tiles": len(room.bg.bitmap) // 16,
                         "sprite_tiles": len(room.graphics.sprites.bitmap) // 16,
                     }

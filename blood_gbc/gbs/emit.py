@@ -205,6 +205,12 @@ def main_module(project, rooms):
         source.replace("// WORLD_DECLARATION", declaration)
         .replace("// WORLD_INITIALIZER", initial)
         .replace("// MUSIC_UPDATE", music)
+        .replace(
+            "// HIDE_SPRITES",
+            "if g.sprites_hidden { gbc.Console.clear_sprites() }"
+            if project.sprite_visibility
+            else "",
+        )
         .replace("// RESET_INPUT", reset_input)
         .replace("// RESET_STATES", states.reset(project))
         .replace("// RESET_CAMERA", camera.reset(project))
@@ -409,7 +415,7 @@ class Room:
         camera = "0, 0" if pinned else "cx, cy"
         self.bodies["scene_draw"].append(f"first = {wrapper}(mut g, {i}, first, {camera})")
 
-    def animated(self, index, state_ids):
+    def animated(self, index):
         """One state is visible at a time, so budget the largest pose across states."""
         plans = self.events.animations
         item = plans.item(index)
@@ -417,34 +423,50 @@ class Room:
         name = "player" if player else f"actor_{index}"
         ref = f"g.animations[{animations.slot(index)}]"
         body = [f"let state = {ref}.state"]
+        x = "x"
+        if index in plans.split:
+            x = "render_x.to_u8()"
+            body.extend(
+                [
+                    "let render_x = x.to_i16()",
+                    f"if g.split_target == {animations.slot(index)} && g.split_x != 0 {{",
+                    "    if render_x > 231 { render_x -= 256 }",
+                    "    render_x += g.split_x",
+                    "    if render_x <= -24 || render_x >= 168 { return first }",
+                    "}",
+                ]
+            )
         if player:
             for guard, state in reversed(plans.overrides):
                 body.append(f"if {guard} {{ state = {state} }}")
-        states = plans.states(index) or [{}]
         base = maximum = self.slots
-        for state in sorted(state_ids):
+        for sheet, key, state, pose_id, definition in plans.variants(index):
             frames = self.graphics.frames(
-                item.get("spriteSheetId"), item.get("paletteId"), player=player, state_number=state
+                key, item.get("paletteId"), player=player, state_number=pose_id
             )
             self.slots = base
             walker = index in self.events.walkers
+            prefix = f"{name}_sheet_{sheet}" if sheet else name
             draw = self.sprite(
-                item, frames, f"{name}_state_{state}", player or walker, dynamic=True
+                item, frames, f"{prefix}_state_{state}", player or walker, dynamic=True
             )
             maximum = max(maximum, self.slots)
             if draw:
                 pose = (
-                    animations.player_pose(self.scene["mode"], states[state])
+                    animations.player_pose(self.scene["mode"], definition)
                     if player
                     else f"g.actor_dir[{index}]"
                 )
                 if walker:
                     pose = f"if g.walker == {index + 1} {{ {pose} + 4 }} else {{ {pose} }}"
+                condition = f"state == {state}"
+                if index in plans.sheets:
+                    condition += f" && g.sprite_sheets[{animations.slot(index)}] == {sheet}"
                 body.extend(
                     [
-                        f"if state == {state} {{",
+                        f"if {condition} {{",
                         f"    let pose = {pose}",
-                        f"    return {draw}(first, x, y, pose, mut {ref}, state)",
+                        f"    return {draw}(first, {x}, y, pose, mut {ref}, state)",
                         "}",
                     ]
                 )
@@ -474,7 +496,7 @@ class Room:
         if self.scene["mode"] != "LOGO":
             visible = camera.visible(self.scene, self.events.camera_controls)
             if None in plans.used:
-                self.animated(None, plans.used[None])
+                self.animated(None)
                 draw.append(f"if {visible} {{ first = player(mut g, first, x, y, walking) }}")
             else:
                 item = plans.player
@@ -494,7 +516,7 @@ class Room:
                     )
         for i, obj in enumerate(self.scene["actors"]):
             if i in plans.used:
-                name = self.animated(i, plans.used[i])
+                name = self.animated(i)
             else:
                 parts = self.graphics.frames(obj.get("spriteSheetId"), obj.get("paletteId"))
                 name = self.sprite(obj, parts, f"actor_{i}")

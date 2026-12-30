@@ -33,6 +33,13 @@ def change(events, index, args):
     return [f"game.set_box(mut g, {slot(index)}, {', '.join(values)})"]
 
 
+def replace_sheet(events, index, key):
+    """A sheet change also restores the new sprite's saved collision bounds."""
+    fallback = FULL if index is not None and events.scene["mode"] == "POINTNCLICK" else FEET
+    bounds = sprite(events.project, key, fallback)
+    return change(events, index, dict(zip(("x", "y", "width", "height"), bounds, strict=True)))
+
+
 def blocking(obj):
     """Collision groups run contact scripts instead of blocking the player."""
     return not obj.get("isPinned") and obj.get("collisionGroup") in (None, "", "none")

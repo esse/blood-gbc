@@ -167,6 +167,8 @@ def module(project, fields, rooms):
         project.timers,
         list(project.state_callbacks.items()),
     ]
+    if any(room["sprite_states"] for room in rooms):
+        shape.append([room["sprite_states"] for room in rooms])
     signature = zlib.crc32(json.dumps(shape, separators=(",", ":")).encode())
     project.save_layout = {
         "slots": 3,
