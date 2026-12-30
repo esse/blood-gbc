@@ -5,10 +5,11 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import engines
+from . import engines, shots
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
+from .source import function, indent
 
 # name, parameter list, return type
 DISPATCH = [
@@ -23,19 +24,6 @@ DISPATCH = [
     ("scroll_events", "mut g: World, old_x: u16, old_y: u16", ""),
     ("scene_update", "mut g: World", ""),
 ]
-
-
-def indent(lines):
-    return ["    " + line for line in lines]
-
-
-def function(name, params, body, result="", public=False):
-    signature = ("pub " if public else "") + f"fn {name}({params})"
-    if result:
-        signature += f" -> {result}"
-    return "\n".join(
-        ["@overflow(wrap)", signature + " needs { gbc.Console } {", *indent(body), "}"]
-    )
 
 
 def dispatch(count):
@@ -93,6 +81,7 @@ def main_module(project):
         ("vars", f"[i16; {variables}]", f"[0; {variables}]"),
     ]
     fields.extend(engines.fields(project))
+    fields.extend(shots.fields(project, count))
     for array in project.arrays.values():
         length = array["length"]
         fields.append((array["field"], f"[i16; {length}]", f"[0; {length}]"))
@@ -155,6 +144,7 @@ def main_module(project):
         .replace("// WORLD_INITIALIZER", initial)
         .replace("// MUSIC_UPDATE", music)
         .replace("// RESET_INPUT", reset_input)
+        .replace("// RESET_SHOTS", "for i in 0..4 { g.shot_kind[i] = 0 }" if project.shots else "")
         .replace("// INPUT_SCRIPTS", inputs)
         .replace("// SCENE_UPDATE", "if !g.next { scene_update(mut g) }" if project.updates else "")
         .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)) + handlers)
@@ -191,6 +181,7 @@ class Room:
         self.slots = 0
         self.drawers = {}
         self.hover = []
+        self.collisions = shots.Collisions(self)
 
     def warn(self, message):
         self.project.warn(f"{self.scene['label']}: {message}")
@@ -254,7 +245,8 @@ class Room:
         animate = player or bool(item.get("animate", False))
         speed = number(item.get("animSpeed") or 8, "animation speed", 255, 0)
         fixed = number(item.get("frame", 0), "sprite frame")
-        key = (poses, animate, speed, fixed)
+        loop = item.get("loopAnim", True)
+        key = (poses, animate, speed, fixed, loop)
         if key in self.drawers:
             return self.drawers[key]
         self.drawers[key] = name
@@ -269,7 +261,11 @@ class Room:
             body.append("if " + " || ".join(f"pose == {i}" for i in indexes) + " {")
             animated = len(group) > 1 and animate
             if animated:
-                body.append(f"    let frame = (tick / {max(1, speed)}) % {len(group)}")
+                if loop:
+                    body.append(f"    let frame = (tick / {max(1, speed)}) % {len(group)}")
+                else:
+                    body.append(f"    let frame = tick / {max(1, speed)}")
+                    body.append(f"    if frame >= {len(group)} {{ frame = {len(group) - 1} }}")
             for index, parts in enumerate(group):
                 if not parts or (not animated and index != fixed % len(group)):
                     continue
@@ -368,11 +364,8 @@ class Room:
                 obj.get("x", 0) % 8 or obj.get("y", 0) % 8
             ):
                 self.warn(f"actor {i} snapped to the 8-pixel grid")
-            if obj.get("persistent") or obj.get("collisionGroup") not in ("", None, "none"):
-                self.warn(f"actor {i} uses scene-local, button-driven interaction")
-            for prop in ("hit1Script", "hit2Script", "hit3Script"):
-                if obj.get(prop):
-                    self.warn(f"actor {i} {prop} is not executed")
+            if obj.get("persistent"):
+                self.warn(f"actor {i} is reset on scene entry")
             x, y, facing = f"g.actor_x[{i}]", f"g.actor_y[{i}]", f"g.actor_dir[{i}]"
             visible = f"g.visible[{i}]"
             setup.extend(
@@ -392,8 +385,10 @@ class Room:
             if update:
                 self.bodies["scene_update"].extend([f"if {visible} {{", *indent(update), "}"])
             if obj.get("isPinned"):
-                if obj.get("script"):
+                if obj.get("script") or obj.get("collisionGroup"):
                     self.warn(f"pinned actor {i} has no collision or talk target")
+                continue
+            if self.collisions.actor(obj, i):
                 continue
             overlap = f"{visible} && y == {y} && x + 1 >= {x} && x <= {x} + 1"
             self.bodies["occupied"].append(f"if {overlap} {{ return true }}")
@@ -411,11 +406,9 @@ class Room:
         self.maps()
         self.bodies["start"] += self.events.script(self.scene, "adapterInit")
         self.bodies["start"] += self.events.script(self.scene)
+        self.collisions.prepare()
         self.actors()
         self.bodies["scene_update"] += self.events.script(self.scene, "adapterUpdate")
-        for prop in ("playerHit1Script", "playerHit2Script", "playerHit3Script"):
-            if self.scene.get(prop):
-                self.warn(f"{prop} is not executed")
         for trigger in self.scene["triggers"]:
             screen = self.scene["mode"] == "SHMUP" and self.project.screen_triggers
             x, y = ("g.view_x", "g.view_y") if screen else ("g.x", "g.y")
@@ -445,6 +438,7 @@ class Room:
             )
         if self.bodies["scroll_events"]:
             self.bodies["start"].append("scroll_events(mut g, 4096, 4096)")
+        self.collisions.emit()
         self.project.updates |= bool(self.bodies["scene_update"])
         self.bodies["setup"].append("load_art()")
         self.functions.append(

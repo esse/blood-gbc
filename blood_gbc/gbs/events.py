@@ -7,9 +7,11 @@ import re
 import textwrap
 
 from .. import CompileError
+from . import shots
 from .engines import scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
+from .source import function
 
 COMPARE = {"eq": "==", "ne": "!=", "lt": "<", "gt": ">", "lte": "<=", "gte": ">="}
 ARITHMETIC = {"add": "+", "sub": "-", "mul": "*", "band": "&", "bor": "|", "bxor": "^"}
@@ -102,6 +104,7 @@ class Events:
         self.ui = ui
         self.functions = []
         self.custom = []
+        self.shots = {}
         self.owner = ""
         self.count = 0
         self.pages = 0
@@ -386,6 +389,8 @@ class Events:
             return self.menu(cmd, args)
         if cmd == "EVENT_AWAIT_INPUT":
             return [f"game.await_input({buttons(args)})"]
+        if cmd == "EVENT_LAUNCH_PROJECTILE":
+            return shots.launch(self, args)
         if cmd == "EVENT_SOUND_PLAY_EFFECT":
             return sound_effect(args)
         if cmd in ("EVENT_SET_INPUT_SCRIPT", "EVENT_REMOVE_INPUT_SCRIPT"):
@@ -603,15 +608,5 @@ class Events:
 
     def add_function(self, body, public=False):
         name = f"event_{len(self.functions)}"
-        prefix = "pub " if public else ""
-        self.functions.append(
-            "\n".join(
-                [
-                    "@overflow(wrap)",
-                    f"{prefix}fn {name}(mut g: game.World) needs {{ gbc.Console }} {{",
-                    *["    " + line for line in body],
-                    "}",
-                ]
-            )
-        )
+        self.functions.append(function(name, "mut g: game.World", body, public=public))
         return name

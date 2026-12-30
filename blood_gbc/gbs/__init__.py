@@ -10,6 +10,7 @@ from ..music import convert
 from .emit import Room, main_module
 from .engines import controller_module
 from .project import load
+from .shots import module as projectile_module
 
 
 def import_project(source: Path, destination: Path, *, strict=False) -> dict:
@@ -39,6 +40,7 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                         "height": room.bg.height,
                         "actors": len(scene["actors"]),
                         "triggers": len(scene["triggers"]),
+                        "projectiles": len(room.events.shots),
                         "sprite_parts": room.slots,
                         "background_tiles": len(room.bg.bitmap) // 16,
                         "sprite_tiles": len(room.graphics.sprites.bitmap) // 16,
@@ -61,6 +63,8 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
             where = "start settings"
             if project.modes != {"TOPDOWN"}:
                 (stage / "controllers.blood").write_text(controller_module(project))
+            if project.shots:
+                (stage / "projectiles.blood").write_text(projectile_module())
             (stage / "main.blood").write_text(main_module(project))
         except (
             ValueError,

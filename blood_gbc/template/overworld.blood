@@ -210,6 +210,7 @@ pub fn main() {
             if g.next {
                 g.next = false
                 // RESET_INPUT
+                // RESET_SHOTS
                 gbc.Console.screen_off()
                 gbc.Console.window(0, 0, b"")
                 setup(mut g)

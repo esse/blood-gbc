@@ -1,0 +1,75 @@
+// Four bounded projectile slots. Angles run clockwise from up in 1/256 turns.
+// A signed 1/64 unit vector is enough for the 1/16-pixel movement grid.
+namespace game
+
+pub fn heading(facing: u8) -> u8 {
+    if facing == 0 { return 64 }
+    if facing == 1 { return 192 }
+    if facing == 2 { return 0 }
+    128
+}
+
+@overflow(wrap)
+fn sine(angle: u8) -> i16 needs { gbc.Console } {
+    gbc.Console.lookup(angle.to_u16(), SINE_DATA).to_i16() - 64
+}
+
+@overflow(wrap)
+pub fn aim_shot(delta_x: i16, delta_y: i16) -> u8 needs { gbc.Console } {
+    let x = if delta_x < 0 { 0i16 - delta_x } else { delta_x }
+    let y = if delta_y < 0 { 0i16 - delta_y } else { delta_y }
+    if x == 0 && y == 0 { return 0 }
+    while x > 255 || y > 255 {
+        x = x >> 1
+        y = y >> 1
+    }
+    let steep = y > x
+    let small = if steep { x } else { y }
+    let large = if steep { y } else { x }
+    let angle = gbc.Console.lookup(((small << 6) / large).to_u16(), ATAN_DATA)
+    if !steep { angle = 64 - angle }
+    if delta_y > 0 { angle = 128 - angle }
+    if delta_x < 0 { angle = 0u8 - angle }
+    angle
+}
+
+@overflow(wrap)
+pub fn launch(mut g: World, kind: u8, life: u8, ox: i16, oy: i16, angle: u8, speed: i16, offset: i16) needs { gbc.Console } {
+    for slot in 0..4 {
+        if g.shot_kind[slot] == 0 {
+            let dx = sine(angle)
+            let dy = sine(angle - 64)
+            let px = ox + ((dx * offset) >> 6)
+            let py = oy + ((dy * offset) >> 6)
+            if px < -16 || py < -16 || px >= g.width.to_i16() * 8 || py >= g.height.to_i16() * 8 { return }
+            g.shot_kind[slot] = kind
+            g.shot_x[slot] = px << 4
+            g.shot_y[slot] = py << 4
+            g.shot_vx[slot] = (dx * speed + 32) >> 6
+            g.shot_vy[slot] = (dy * speed + 32) >> 6
+            g.shot_ticks[slot] = life
+            g.shot_age[slot] = 0
+            g.shot_touch[slot] = 0
+            let side = (angle + 32) >> 6
+            g.shot_dir[slot] = if side == 0 { 2u8 } else if side == 1 { 0u8 } else if side == 2 { 3u8 } else { 1u8 }
+            return
+        }
+    }
+}
+
+@overflow(wrap)
+pub fn advance_shot(mut g: World, i: u64) -> bool {
+    if g.shot_kind[i] == 0 { return false }
+    let x = g.shot_x[i] + g.shot_vx[i]
+    let y = g.shot_y[i] + g.shot_vy[i]
+    if g.shot_ticks[i] == 0 || x < -256 || y < -256 ||
+        x >= g.width.to_i16() << 7 || y >= g.height.to_i16() << 7 {
+        g.shot_kind[i] = 0
+        return false
+    }
+    g.shot_x[i] = x
+    g.shot_y[i] = y
+    g.shot_ticks[i] -= 1
+    g.shot_age[i] += 1
+    true
+}

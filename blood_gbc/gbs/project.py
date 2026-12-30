@@ -144,6 +144,8 @@ class Project:
     inputs: list[tuple[list[int], str]] = field(default_factory=list)
     input_events: bool = False
     updates: bool = False
+    contacts: bool = False
+    shots: bool = False
     modes: set[str] = field(default_factory=set)
     engine_fields: dict = field(default_factory=dict)
     ladders: bool = False
