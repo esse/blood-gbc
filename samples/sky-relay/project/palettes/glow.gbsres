@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "glow",
+  "name": "Glow",
+  "colors": [
+    "FFF1C6",
+    "FFC453",
+    "FF9A76",
+    "1D1D40"
+  ]
+}

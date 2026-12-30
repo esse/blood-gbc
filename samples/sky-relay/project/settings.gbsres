@@ -1,0 +1,40 @@
+{
+  "_resourceType": "settings",
+  "startSceneId": "title",
+  "startX": 0,
+  "startY": 0,
+  "startMoveSpeed": 2,
+  "startAnimSpeed": 6,
+  "startDirection": "right",
+  "defaultBackgroundPaletteIds": [
+    "ember",
+    "sky",
+    "aqua",
+    "steel",
+    "night",
+    "flare",
+    "mist",
+    "jet"
+  ],
+  "defaultSpritePaletteIds": [
+    "jacket",
+    "uniform",
+    "glow",
+    "jacket",
+    "ember",
+    "aqua",
+    "glow",
+    "coral"
+  ],
+  "defaultPlayerSprites": {
+    "TOPDOWN": "ava",
+    "ADVENTURE": "ava",
+    "SHMUP": "flight",
+    "POINTNCLICK": "cursor",
+    "PLATFORM": "jumper"
+  },
+  "colorMode": "color",
+  "spriteMode": "8x16",
+  "cartType": "mbc5",
+  "autoTileFlipEnabled": true
+}

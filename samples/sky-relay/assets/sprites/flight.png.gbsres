@@ -1,0 +1,125 @@
+{
+  "_resourceType": "sprite",
+  "id": "flight",
+  "name": "Flight",
+  "symbol": "sprite_flight",
+  "states": [
+    {
+      "id": "flight_state",
+      "name": "",
+      "animationType": "fixed",
+      "flipLeft": false,
+      "animations": [
+        {
+          "id": "anim98",
+          "frames": [
+            {
+              "id": "frame99",
+              "tiles": [
+                {
+                  "id": "part100",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 0,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 0,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part101",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 8,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 0,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            },
+            {
+              "id": "frame102",
+              "tiles": [
+                {
+                  "id": "part103",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 16,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 0,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part104",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 24,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 0,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anim105",
+          "frames": []
+        },
+        {
+          "id": "anim106",
+          "frames": []
+        },
+        {
+          "id": "anim107",
+          "frames": []
+        },
+        {
+          "id": "anim108",
+          "frames": []
+        },
+        {
+          "id": "anim109",
+          "frames": []
+        },
+        {
+          "id": "anim110",
+          "frames": []
+        },
+        {
+          "id": "anim111",
+          "frames": []
+        }
+      ]
+    }
+  ],
+  "numTiles": 4,
+  "canvasOriginX": 0,
+  "canvasOriginY": 0,
+  "canvasWidth": 16,
+  "canvasHeight": 16,
+  "boundsX": 0,
+  "boundsY": -8,
+  "boundsWidth": 16,
+  "boundsHeight": 16,
+  "animSpeed": 6,
+  "filename": "flight.png",
+  "width": 32,
+  "height": 16,
+  "checksum": ""
+}

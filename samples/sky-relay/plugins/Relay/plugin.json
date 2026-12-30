@@ -1,0 +1,10 @@
+{
+  "id": "sky-relay",
+  "type": "eventsPlugin",
+  "version": "1.0.0",
+  "gbsVersion": "4.x",
+  "name": "Sky Relay",
+  "author": "Blood GBC",
+  "description": "Original signal sprites, a tracker song and a beacon hit event.",
+  "filename": "Relay"
+}

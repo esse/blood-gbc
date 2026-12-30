@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "uniform",
+  "name": "Uniform",
+  "colors": [
+    "FFF1C6",
+    "48BBA8",
+    "31688B",
+    "1D1D40"
+  ]
+}

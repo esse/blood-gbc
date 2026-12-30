@@ -1,0 +1,57 @@
+{
+  "_resourceType": "trigger",
+  "_index": 0,
+  "id": "east_gate",
+  "name": "East Gate",
+  "symbol": "trigger_east_gate",
+  "prefabId": "",
+  "x": 22,
+  "y": 10,
+  "width": 3,
+  "height": 4,
+  "prefabScriptOverrides": {},
+  "script": [
+    {
+      "id": "ev152",
+      "command": "EVENT_IF_TRUE",
+      "args": {
+        "variable": "1"
+      },
+      "children": {
+        "true": [
+          {
+            "id": "ev150",
+            "command": "EVENT_SWITCH_SCENE",
+            "args": {
+              "sceneId": "gantry",
+              "x": {
+                "type": "number",
+                "value": 2
+              },
+              "y": {
+                "type": "number",
+                "value": 13
+              },
+              "direction": "right",
+              "fadeSpeed": "2"
+            }
+          }
+        ],
+        "false": [
+          {
+            "id": "ev151",
+            "command": "EVENT_TEXT",
+            "args": {
+              "text": [
+                "Pick up the mail\nfrom the pilot\nwith A."
+              ],
+              "closeButton": "a",
+              "closeWhen": "key"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "leaveScript": []
+}

@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "steel",
+  "name": "Steel",
+  "colors": [
+    "FFF1C6",
+    "9DE6D4",
+    "31688B",
+    "1D1D40"
+  ]
+}

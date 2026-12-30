@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "sun",
+  "name": "Sun",
+  "colors": [
+    "FFF1C6",
+    "FFC453",
+    "FF9A76",
+    "C05775"
+  ]
+}

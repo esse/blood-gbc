@@ -1,0 +1,32 @@
+{
+  "paletteIds": [
+    "night",
+    "steel",
+    "steel_2",
+    "ember",
+    "aqua",
+    "jet",
+    "dusk",
+    "flare"
+  ],
+  "name": "Night delivery",
+  "collisions": "0fdd+0012+0f2+0012+0f2+0012+0f2+0012+0f3d+",
+  "width": 20,
+  "_resourceType": "scene",
+  "_index": 5,
+  "id": "summit",
+  "type": "TOPDOWN",
+  "symbol": "scene_summit",
+  "x": 1000,
+  "y": 330,
+  "height": 18,
+  "backgroundId": "bg_summit",
+  "tilesetId": "",
+  "colorModeOverride": "none",
+  "spritePaletteIds": [],
+  "autoFadeSpeed": 1,
+  "script": [],
+  "playerHit1Script": [],
+  "playerHit2Script": [],
+  "playerHit3Script": []
+}

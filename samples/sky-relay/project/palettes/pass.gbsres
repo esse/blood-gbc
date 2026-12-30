@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "pass",
+  "name": "Pass",
+  "colors": [
+    "FFF1C6",
+    "C05775",
+    "634A83",
+    "1D1D40"
+  ]
+}

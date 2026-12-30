@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "ember",
+  "name": "Ember",
+  "colors": [
+    "FFF1C6",
+    "FFC453",
+    "ED5346",
+    "1D1D40"
+  ]
+}

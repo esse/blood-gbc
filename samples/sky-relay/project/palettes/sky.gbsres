@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "sky",
+  "name": "Sky",
+  "colors": [
+    "FFF1C6",
+    "9DE6D4",
+    "69D3CF",
+    "31688B"
+  ]
+}

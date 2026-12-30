@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "mist",
+  "name": "Mist",
+  "colors": [
+    "FFF1C6",
+    "9DE6D4",
+    "48BBA8",
+    "31688B"
+  ]
+}

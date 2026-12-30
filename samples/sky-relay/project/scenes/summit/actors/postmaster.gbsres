@@ -1,0 +1,82 @@
+{
+  "_resourceType": "actor",
+  "_index": 0,
+  "id": "postmaster",
+  "name": "Postmaster",
+  "symbol": "actor_postmaster",
+  "coordinateType": "tiles",
+  "prefabId": "",
+  "x": 13,
+  "y": 12,
+  "frame": 0,
+  "animate": true,
+  "spriteSheetId": "pilot",
+  "paletteId": "",
+  "direction": "left",
+  "moveSpeed": 1,
+  "animSpeed": 8,
+  "isPinned": false,
+  "persistent": false,
+  "collisionGroup": "",
+  "collisionExtraFlags": [],
+  "prefabScriptOverrides": {},
+  "script": [
+    {
+      "id": "ev169",
+      "command": "EVENT_ACTOR_HIDE",
+      "args": {
+        "actorId": "deliver_key"
+      }
+    },
+    {
+      "id": "ev170",
+      "command": "EVENT_MUSIC_STOP",
+      "args": {}
+    },
+    {
+      "id": "ev171",
+      "command": "EVENT_SOUND_PLAY_EFFECT",
+      "args": {
+        "type": "beep",
+        "pitch": 6,
+        "priority": "medium",
+        "duration": 0.13,
+        "wait": false
+      }
+    },
+    {
+      "id": "ev172",
+      "command": "EVENT_TEXT",
+      "args": {
+        "text": [
+          "Letter delivered!\nBeacons: $00$/3",
+          "Thank you, pilot!\nA to fly again."
+        ],
+        "closeButton": "a",
+        "closeWhen": "key"
+      }
+    },
+    {
+      "id": "ev173",
+      "command": "EVENT_SWITCH_SCENE",
+      "args": {
+        "sceneId": "title",
+        "x": {
+          "type": "number",
+          "value": 0
+        },
+        "y": {
+          "type": "number",
+          "value": 0
+        },
+        "direction": "right",
+        "fadeSpeed": "2"
+      }
+    }
+  ],
+  "startScript": [],
+  "updateScript": [],
+  "hit1Script": [],
+  "hit2Script": [],
+  "hit3Script": []
+}

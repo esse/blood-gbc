@@ -3,7 +3,7 @@ VENV ?= .venv
 PY := $(VENV)/bin/python
 GBC := $(VENV)/bin/blood-gbc
 
-.PHONY: setup examples hello glow counter orbits harbor test test-all lint art
+.PHONY: setup examples hello glow counter orbits harbor sky-relay test test-all lint art
 
 setup:
 	$(PYTHON) tools/bootstrap.py
@@ -16,7 +16,7 @@ setup:
 	fi
 	$(GBC) doctor
 
-examples: hello glow counter orbits harbor
+examples: hello glow counter orbits harbor sky-relay
 
 hello:
 	$(GBC) build examples/hello -o build/hello.gbc --title "HELLO BLOOD"
@@ -32,6 +32,9 @@ orbits:
 
 harbor:
 	$(GBC) build samples/harbor/project.gbsproj --mbc5 --strict -o build/harbor.gbc --title "KITE HARBOR"
+
+sky-relay:
+	$(GBC) build samples/sky-relay/project.gbsproj --mbc5 --strict -o build/sky-relay.gbc --title "SKY RELAY"
 
 art:
 	$(GBC) art examples/glow/art.tiles --namespace glow.art

@@ -1,0 +1,27 @@
+{
+  "_resourceType": "trigger",
+  "_index": 0,
+  "id": "tip",
+  "name": "Tip",
+  "symbol": "trigger_tip",
+  "prefabId": "",
+  "x": 1,
+  "y": 3,
+  "width": 12,
+  "height": 11,
+  "prefabScriptOverrides": {},
+  "script": [
+    {
+      "id": "ev157",
+      "command": "EVENT_TEXT",
+      "args": {
+        "text": [
+          "The red beacon is\nin the northeast."
+        ],
+        "closeButton": "a",
+        "closeWhen": "key"
+      }
+    }
+  ],
+  "leaveScript": []
+}

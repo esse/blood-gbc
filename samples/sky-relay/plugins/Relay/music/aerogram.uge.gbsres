@@ -1,0 +1,9 @@
+{
+  "_resourceType": "music",
+  "id": "aerogram",
+  "name": "Aerogram",
+  "symbol": "song_aerogram",
+  "filename": "aerogram.uge",
+  "type": "uge",
+  "settings": {}
+}

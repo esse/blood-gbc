@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "night",
+  "name": "Night",
+  "colors": [
+    "FFF1C6",
+    "634A83",
+    "373660",
+    "1D1D40"
+  ]
+}

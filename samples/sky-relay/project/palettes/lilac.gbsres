@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "lilac",
+  "name": "Lilac",
+  "colors": [
+    "FFF1C6",
+    "FF9A76",
+    "C05775",
+    "634A83"
+  ]
+}

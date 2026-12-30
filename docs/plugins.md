@@ -29,7 +29,7 @@ const compile = (input, helpers) => {
 module.exports = { id, fields, compile };
 ```
 
-The [translator](../blood_gbc/gbs/event_js.py) uses a JavaScript syntax tree. It translates a bounded subset of the [GB Studio event interface](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/project/loadScriptEventHandlers.ts). It reads literal field defaults, input properties and child scripts. Local declarations, object destructuring, arrays and objects, simple templates, arithmetic, comparisons, short-circuit logic, early return and conditional branches can depend on the editor's input values. Use a helper such as `ifScriptValue` to branch on a variable at cartridge runtime.
+The [translator](../blood_gbc/gbs/event_js.py) uses a JavaScript syntax tree. It translates a bounded subset of the [GB Studio event interface](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/project/loadScriptEventHandlers.ts). It reads literal field defaults, input properties and child scripts. Local declarations, object destructuring, arrays and objects, simple templates, arithmetic, comparisons, short-circuit logic, early return and conditional branches can depend on the editor's input values. Numeric expressions can call `Math.abs`, `Math.ceil`, `Math.floor`, `Math.max`, `Math.min` and `Math.round`. The [Relay event](../samples/sky-relay/plugins/Relay/events/eventRelayPing.js) converts a pitch to a pulse period this way. Use a helper such as `ifScriptValue` to branch on a variable at cartridge runtime.
 
 | Purpose | Supported helpers |
 | --- | --- |

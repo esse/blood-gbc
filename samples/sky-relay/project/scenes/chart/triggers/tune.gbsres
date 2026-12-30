@@ -1,0 +1,44 @@
+{
+  "_resourceType": "trigger",
+  "_index": 0,
+  "id": "tune",
+  "name": "Tune",
+  "symbol": "trigger_tune",
+  "prefabId": "",
+  "x": 13,
+  "y": 4,
+  "width": 5,
+  "height": 5,
+  "prefabScriptOverrides": {},
+  "script": [
+    {
+      "id": "ev155",
+      "command": "EVENT_SOUND_PLAY_EFFECT",
+      "args": {
+        "type": "beep",
+        "pitch": 8,
+        "priority": "medium",
+        "duration": 0.13,
+        "wait": false
+      }
+    },
+    {
+      "id": "ev156",
+      "command": "EVENT_SWITCH_SCENE",
+      "args": {
+        "sceneId": "flight",
+        "x": {
+          "type": "number",
+          "value": 2
+        },
+        "y": {
+          "type": "number",
+          "value": 10
+        },
+        "direction": "right",
+        "fadeSpeed": "2"
+      }
+    }
+  ],
+  "leaveScript": []
+}

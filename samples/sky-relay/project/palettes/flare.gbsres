@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "flare",
+  "name": "Flare",
+  "colors": [
+    "FFF1C6",
+    "ED5346",
+    "31688B",
+    "1D1D40"
+  ]
+}

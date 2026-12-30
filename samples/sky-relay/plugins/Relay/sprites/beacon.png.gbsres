@@ -1,0 +1,125 @@
+{
+  "_resourceType": "sprite",
+  "id": "beacon",
+  "name": "Beacon",
+  "symbol": "sprite_beacon",
+  "states": [
+    {
+      "id": "beacon_state",
+      "name": "",
+      "animationType": "fixed",
+      "flipLeft": false,
+      "animations": [
+        {
+          "id": "anim123",
+          "frames": [
+            {
+              "id": "frame124",
+              "tiles": [
+                {
+                  "id": "part125",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 0,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 3,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part126",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 8,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 3,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            },
+            {
+              "id": "frame127",
+              "tiles": [
+                {
+                  "id": "part128",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 16,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 3,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part129",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 24,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 3,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anim130",
+          "frames": []
+        },
+        {
+          "id": "anim131",
+          "frames": []
+        },
+        {
+          "id": "anim132",
+          "frames": []
+        },
+        {
+          "id": "anim133",
+          "frames": []
+        },
+        {
+          "id": "anim134",
+          "frames": []
+        },
+        {
+          "id": "anim135",
+          "frames": []
+        },
+        {
+          "id": "anim136",
+          "frames": []
+        }
+      ]
+    }
+  ],
+  "numTiles": 4,
+  "canvasOriginX": 0,
+  "canvasOriginY": 0,
+  "canvasWidth": 16,
+  "canvasHeight": 16,
+  "boundsX": 0,
+  "boundsY": -8,
+  "boundsWidth": 16,
+  "boundsHeight": 16,
+  "animSpeed": 6,
+  "filename": "beacon.png",
+  "width": 32,
+  "height": 16,
+  "checksum": ""
+}

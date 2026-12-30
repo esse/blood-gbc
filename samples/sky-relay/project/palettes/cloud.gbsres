@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "cloud",
+  "name": "Cloud",
+  "colors": [
+    "FFF1C6",
+    "FFC453",
+    "FF9A76",
+    "634A83"
+  ]
+}

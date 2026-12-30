@@ -1,0 +1,94 @@
+{
+  "_resourceType": "sprite",
+  "id": "pilot",
+  "name": "Pilot",
+  "symbol": "sprite_pilot",
+  "states": [
+    {
+      "id": "pilot_state",
+      "name": "",
+      "animationType": "fixed",
+      "flipLeft": false,
+      "animations": [
+        {
+          "id": "anim62",
+          "frames": [
+            {
+              "id": "frame63",
+              "tiles": [
+                {
+                  "id": "part64",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 0,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 1,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part65",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 8,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 1,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anim66",
+          "frames": []
+        },
+        {
+          "id": "anim67",
+          "frames": []
+        },
+        {
+          "id": "anim68",
+          "frames": []
+        },
+        {
+          "id": "anim69",
+          "frames": []
+        },
+        {
+          "id": "anim70",
+          "frames": []
+        },
+        {
+          "id": "anim71",
+          "frames": []
+        },
+        {
+          "id": "anim72",
+          "frames": []
+        }
+      ]
+    }
+  ],
+  "numTiles": 2,
+  "canvasOriginX": 0,
+  "canvasOriginY": 0,
+  "canvasWidth": 16,
+  "canvasHeight": 16,
+  "boundsX": 0,
+  "boundsY": -8,
+  "boundsWidth": 16,
+  "boundsHeight": 16,
+  "animSpeed": 6,
+  "filename": "pilot.png",
+  "width": 16,
+  "height": 16,
+  "checksum": ""
+}

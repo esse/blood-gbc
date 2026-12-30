@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "cockpit",
+  "name": "Cockpit",
+  "colors": [
+    "FFF1C6",
+    "FFC453",
+    "48BBA8",
+    "163551"
+  ]
+}

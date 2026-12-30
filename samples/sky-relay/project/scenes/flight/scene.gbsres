@@ -1,0 +1,81 @@
+{
+  "paletteIds": [
+    "ember",
+    "night",
+    "dusk",
+    "lilac",
+    "sun",
+    "pass",
+    "glow",
+    "cloud"
+  ],
+  "name": "Cloud corridor",
+  "collisions": "003cc+",
+  "width": 54,
+  "_resourceType": "scene",
+  "_index": 4,
+  "id": "flight",
+  "type": "SHMUP",
+  "symbol": "scene_flight",
+  "x": 520,
+  "y": 330,
+  "height": 18,
+  "backgroundId": "bg_flight",
+  "tilesetId": "",
+  "colorModeOverride": "none",
+  "spritePaletteIds": [],
+  "autoFadeSpeed": 1,
+  "script": [
+    {
+      "id": "ev160",
+      "command": "EVENT_SET_INPUT_SCRIPT",
+      "args": {
+        "input": [
+          "a"
+        ],
+        "override": true
+      },
+      "children": {
+        "true": [
+          {
+            "id": "ev159",
+            "command": "EVENT_SOUND_PLAY_EFFECT",
+            "args": {
+              "type": "beep",
+              "pitch": 8,
+              "duration": 0.06,
+              "priority": "low",
+              "wait": false
+            }
+          },
+          {
+            "id": "ev158",
+            "command": "EVENT_LAUNCH_PROJECTILE",
+            "args": {
+              "actorId": "player",
+              "spriteSheetId": "spark",
+              "spriteStateId": "",
+              "directionType": "direction",
+              "direction": "right",
+              "x": 0,
+              "y": 0,
+              "speed": 5,
+              "lifeTime": 0.4,
+              "initialOffset": 8,
+              "animSpeed": 8,
+              "destroyOnHit": true,
+              "loopAnim": true,
+              "collisionGroup": "3",
+              "collisionMask": [
+                "1"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "playerHit1Script": [],
+  "playerHit2Script": [],
+  "playerHit3Script": []
+}

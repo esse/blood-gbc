@@ -1,0 +1,143 @@
+{
+  "paletteIds": [
+    "ember",
+    "night",
+    "dusk",
+    "lilac",
+    "sun",
+    "pass",
+    "glow",
+    "steel"
+  ],
+  "name": "Sky Relay",
+  "collisions": "00168+",
+  "width": 20,
+  "_resourceType": "scene",
+  "_index": 0,
+  "id": "title",
+  "type": "LOGO",
+  "symbol": "scene_title",
+  "x": 40,
+  "y": 50,
+  "height": 18,
+  "backgroundId": "bg_title",
+  "tilesetId": "",
+  "colorModeOverride": "none",
+  "spritePaletteIds": [],
+  "autoFadeSpeed": 1,
+  "script": [
+    {
+      "id": "ev137",
+      "command": "EVENT_SET_VALUE",
+      "args": {
+        "variable": "0",
+        "value": {
+          "type": "number",
+          "value": 0
+        }
+      }
+    },
+    {
+      "id": "ev138",
+      "command": "EVENT_SET_FALSE",
+      "args": {
+        "variable": "1"
+      }
+    },
+    {
+      "id": "ev139",
+      "command": "EVENT_MUSIC_PLAY",
+      "args": {
+        "musicId": "aerogram",
+        "loop": true
+      }
+    },
+    {
+      "id": "ev142",
+      "command": "EVENT_SET_INPUT_SCRIPT",
+      "args": {
+        "input": [
+          "start"
+        ],
+        "override": true
+      },
+      "children": {
+        "true": [
+          {
+            "id": "ev140",
+            "command": "EVENT_SOUND_PLAY_EFFECT",
+            "args": {
+              "type": "beep",
+              "pitch": 6,
+              "priority": "medium",
+              "duration": 0.13,
+              "wait": false
+            }
+          },
+          {
+            "id": "ev141",
+            "command": "EVENT_SWITCH_SCENE",
+            "args": {
+              "sceneId": "terminal",
+              "x": {
+                "type": "number",
+                "value": 4
+              },
+              "y": {
+                "type": "number",
+                "value": 11
+              },
+              "direction": "right",
+              "fadeSpeed": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ev145",
+      "command": "EVENT_SET_INPUT_SCRIPT",
+      "args": {
+        "input": [
+          "a"
+        ],
+        "override": true
+      },
+      "children": {
+        "true": [
+          {
+            "id": "ev143",
+            "command": "EVENT_SOUND_PLAY_EFFECT",
+            "args": {
+              "type": "beep",
+              "pitch": 6,
+              "priority": "medium",
+              "duration": 0.13,
+              "wait": false
+            }
+          },
+          {
+            "id": "ev144",
+            "command": "EVENT_SWITCH_SCENE",
+            "args": {
+              "sceneId": "terminal",
+              "x": {
+                "type": "number",
+                "value": 4
+              },
+              "y": {
+                "type": "number",
+                "value": 11
+              },
+              "direction": "right",
+              "fadeSpeed": "2"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "playerHit1Script": [],
+  "playerHit2Script": [],
+  "playerHit3Script": []
+}

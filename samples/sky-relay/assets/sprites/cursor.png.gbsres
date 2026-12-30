@@ -1,0 +1,126 @@
+{
+  "_resourceType": "sprite",
+  "id": "cursor",
+  "name": "Cursor",
+  "symbol": "sprite_cursor",
+  "states": [
+    {
+      "id": "cursor_state",
+      "name": "",
+      "animationType": "cursor",
+      "flipLeft": false,
+      "animations": [
+        {
+          "id": "anim84",
+          "frames": [
+            {
+              "id": "frame85",
+              "tiles": [
+                {
+                  "id": "part86",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 0,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 2,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part87",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 8,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 2,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anim88",
+          "frames": [
+            {
+              "id": "frame89",
+              "tiles": [
+                {
+                  "id": "part90",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 16,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 2,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part91",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 24,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 2,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anim92",
+          "frames": []
+        },
+        {
+          "id": "anim93",
+          "frames": []
+        },
+        {
+          "id": "anim94",
+          "frames": []
+        },
+        {
+          "id": "anim95",
+          "frames": []
+        },
+        {
+          "id": "anim96",
+          "frames": []
+        },
+        {
+          "id": "anim97",
+          "frames": []
+        }
+      ]
+    }
+  ],
+  "numTiles": 4,
+  "canvasOriginX": 0,
+  "canvasOriginY": 0,
+  "canvasWidth": 16,
+  "canvasHeight": 16,
+  "boundsX": 0,
+  "boundsY": -8,
+  "boundsWidth": 16,
+  "boundsHeight": 16,
+  "animSpeed": 6,
+  "filename": "cursor.png",
+  "width": 32,
+  "height": 16,
+  "checksum": ""
+}

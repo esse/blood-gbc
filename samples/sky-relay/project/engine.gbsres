@@ -1,0 +1,41 @@
+{
+  "_resourceType": "engineFieldValues",
+  "engineFieldValues": [
+    {
+      "id": "FEAT_ADVENTURE_RUN",
+      "value": 1
+    },
+    {
+      "id": "adv_walk_vel",
+      "value": 6144
+    },
+    {
+      "id": "adv_run_vel",
+      "value": 8192
+    },
+    {
+      "id": "plat_walk_acc",
+      "value": 384
+    },
+    {
+      "id": "plat_run_acc",
+      "value": 512
+    },
+    {
+      "id": "plat_dec",
+      "value": 384
+    },
+    {
+      "id": "plat_air_dec",
+      "value": 256
+    },
+    {
+      "id": "shooter_scroll_speed",
+      "value": 14
+    },
+    {
+      "id": "SHOOTER_MOVEMENT_TYPE",
+      "value": "MOVEMENT_TYPE_LOCK_PERPENDICULAR"
+    }
+  ]
+}

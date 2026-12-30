@@ -1,0 +1,11 @@
+{
+  "_resourceType": "palette",
+  "id": "jacket",
+  "name": "Jacket",
+  "colors": [
+    "FFF1C6",
+    "ED5346",
+    "FF9A76",
+    "1D1D40"
+  ]
+}

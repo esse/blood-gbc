@@ -1,0 +1,94 @@
+{
+  "_resourceType": "sprite",
+  "id": "spark",
+  "name": "Spark",
+  "symbol": "sprite_spark",
+  "states": [
+    {
+      "id": "spark_state",
+      "name": "",
+      "animationType": "fixed",
+      "flipLeft": false,
+      "animations": [
+        {
+          "id": "anim112",
+          "frames": [
+            {
+              "id": "frame113",
+              "tiles": [
+                {
+                  "id": "part114",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 0,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 2,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part115",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 8,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 2,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anim116",
+          "frames": []
+        },
+        {
+          "id": "anim117",
+          "frames": []
+        },
+        {
+          "id": "anim118",
+          "frames": []
+        },
+        {
+          "id": "anim119",
+          "frames": []
+        },
+        {
+          "id": "anim120",
+          "frames": []
+        },
+        {
+          "id": "anim121",
+          "frames": []
+        },
+        {
+          "id": "anim122",
+          "frames": []
+        }
+      ]
+    }
+  ],
+  "numTiles": 2,
+  "canvasOriginX": 0,
+  "canvasOriginY": 0,
+  "canvasWidth": 16,
+  "canvasHeight": 16,
+  "boundsX": 0,
+  "boundsY": -8,
+  "boundsWidth": 16,
+  "boundsHeight": 16,
+  "animSpeed": 6,
+  "filename": "spark.png",
+  "width": 16,
+  "height": 16,
+  "checksum": ""
+}

@@ -1,0 +1,94 @@
+{
+  "_resourceType": "sprite",
+  "id": "prompt",
+  "name": "Prompt",
+  "symbol": "sprite_prompt",
+  "states": [
+    {
+      "id": "prompt_state",
+      "name": "",
+      "animationType": "fixed",
+      "flipLeft": false,
+      "animations": [
+        {
+          "id": "anim73",
+          "frames": [
+            {
+              "id": "frame74",
+              "tiles": [
+                {
+                  "id": "part75",
+                  "x": 0,
+                  "y": 0,
+                  "sliceX": 0,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 2,
+                  "objPalette": "OBP0",
+                  "priority": false
+                },
+                {
+                  "id": "part76",
+                  "x": 8,
+                  "y": 0,
+                  "sliceX": 8,
+                  "sliceY": 0,
+                  "flipX": false,
+                  "flipY": false,
+                  "palette": 0,
+                  "paletteIndex": 2,
+                  "objPalette": "OBP0",
+                  "priority": false
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "anim77",
+          "frames": []
+        },
+        {
+          "id": "anim78",
+          "frames": []
+        },
+        {
+          "id": "anim79",
+          "frames": []
+        },
+        {
+          "id": "anim80",
+          "frames": []
+        },
+        {
+          "id": "anim81",
+          "frames": []
+        },
+        {
+          "id": "anim82",
+          "frames": []
+        },
+        {
+          "id": "anim83",
+          "frames": []
+        }
+      ]
+    }
+  ],
+  "numTiles": 2,
+  "canvasOriginX": 0,
+  "canvasOriginY": 0,
+  "canvasWidth": 16,
+  "canvasHeight": 16,
+  "boundsX": 0,
+  "boundsY": -8,
+  "boundsWidth": 16,
+  "boundsHeight": 16,
+  "animSpeed": 6,
+  "filename": "prompt.png",
+  "width": 16,
+  "height": 16,
+  "checksum": ""
+}

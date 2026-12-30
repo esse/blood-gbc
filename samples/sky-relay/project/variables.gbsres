@@ -1,0 +1,18 @@
+{
+  "_resourceType": "variables",
+  "variables": [
+    {
+      "type": "number",
+      "id": "0",
+      "name": "Relays lit",
+      "symbol": "var_relays"
+    },
+    {
+      "type": "number",
+      "id": "1",
+      "name": "Mail collected",
+      "symbol": "var_mail"
+    }
+  ],
+  "constants": []
+}

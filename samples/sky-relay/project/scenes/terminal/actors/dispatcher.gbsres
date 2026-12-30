@@ -1,0 +1,66 @@
+{
+  "_resourceType": "actor",
+  "_index": 0,
+  "id": "dispatcher",
+  "name": "Dispatcher",
+  "symbol": "actor_dispatcher",
+  "coordinateType": "tiles",
+  "prefabId": "",
+  "x": 9,
+  "y": 11,
+  "frame": 0,
+  "animate": true,
+  "spriteSheetId": "pilot",
+  "paletteId": "",
+  "direction": "left",
+  "moveSpeed": 1,
+  "animSpeed": 8,
+  "isPinned": false,
+  "persistent": false,
+  "collisionGroup": "",
+  "collisionExtraFlags": [],
+  "prefabScriptOverrides": {},
+  "script": [
+    {
+      "id": "ev146",
+      "command": "EVENT_SET_TRUE",
+      "args": {
+        "variable": "1"
+      }
+    },
+    {
+      "id": "ev147",
+      "command": "EVENT_SOUND_PLAY_EFFECT",
+      "args": {
+        "type": "beep",
+        "pitch": 6,
+        "priority": "medium",
+        "duration": 0.13,
+        "wait": false
+      }
+    },
+    {
+      "id": "ev148",
+      "command": "EVENT_ACTOR_HIDE",
+      "args": {
+        "actorId": "pickup_key"
+      }
+    },
+    {
+      "id": "ev149",
+      "command": "EVENT_TEXT",
+      "args": {
+        "text": [
+          "One letter for\nRelay 03. Take the\neast gantry!"
+        ],
+        "closeButton": "a",
+        "closeWhen": "key"
+      }
+    }
+  ],
+  "startScript": [],
+  "updateScript": [],
+  "hit1Script": [],
+  "hit2Script": [],
+  "hit3Script": []
+}
