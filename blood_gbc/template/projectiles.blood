@@ -1,6 +1,14 @@
-// Four bounded projectile slots. Angles run clockwise from up in 1/256 turns.
+// Bounded projectile slots. Angles run clockwise from up in 1/256 turns.
 // A signed 1/64 unit vector is enough for the 1/16-pixel movement grid.
 namespace game
+
+@derive(Copy)
+pub struct Projectile {
+    kind: u8,
+    life: u8,
+    speed: i16,
+    offset: i16,
+}
 
 @derive(Copy)
 pub struct Shot {
@@ -48,7 +56,7 @@ pub fn aim_shot(delta_x: i16, delta_y: i16) -> u8 needs { gbc.Console } {
 
 @overflow(wrap)
 pub fn launch(mut g: World, kind: u8, life: u8, ox: i16, oy: i16, angle: u8, speed: i16, offset: i16) needs { gbc.Console } {
-    for slot in 0..4 {
+    for slot in 0..SHOT_LIMIT {
         if g.shots[slot].kind == 0 {
             let dx = sine(angle)
             let dy = sine(angle - 64)

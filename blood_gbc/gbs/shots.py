@@ -16,7 +16,8 @@ from .source import function, indent
 
 GROUPS = ("1", "2", "3")
 TARGETS = (*GROUPS, "player")
-LIMIT = 4
+LIMIT = 5
+COMMANDS = {"EVENT_LAUNCH_PROJECTILE", "EVENT_LAUNCH_PROJECTILE_SLOT", "EVENT_LOAD_PROJECTILE_SLOT"}
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ def module():
     return (
         (PACKAGE / "template/projectiles.blood")
         .read_text()
+        .replace("SHOT_LIMIT", str(LIMIT))
         .replace("SINE_DATA", byte_literal(sine))
         .replace("ATAN_DATA", byte_literal(angles))
     )
@@ -48,8 +50,21 @@ def fields(project, count):
         empty = "Shot { x: 0, y: 0, vx: 0, vy: 0, kind: 0, dir: 0, age: 0, ticks: 0, touch: 0 }"
         yield ("shots", f"[Shot; {LIMIT}]", f"[{empty}; {LIMIT}]")
 
+    if project.shot_slots:
+        empty = "Projectile { kind: 0, life: 0, speed: 0, offset: 0 }"
+        yield ("loadout", f"[Projectile; {LIMIT}]", f"[{empty}; {LIMIT}]")
 
-def launch(events, args):
+
+def reset(project):
+    if not project.shots:
+        return ""
+    clear = "g.shots[i].kind = 0"
+    if project.shot_slots:
+        clear += "; g.loadout[i].kind = 0"
+    return f"for i in 0..{LIMIT} {{ {clear} }}"
+
+
+def origin(events, args):
     source = events.actor_index(args.get("actorId"))
     x, y = position(events.scene, source)
     ox = number(args.get("x", 0), "projectile X offset", 256, -256)
@@ -73,6 +88,10 @@ def launch(events, args):
         angle = events.variable(args.get("angleVariable")) + ".to_u8()"
     else:
         raise CompileError(f"unknown projectile direction {kind!r}")
+    return f"{x} + ({ox}i16), {y} - ({oy}i16), {angle}"
+
+
+def definition(events, args):
     key = args.get("spriteSheetId")
     events.project.asset("sprite", key)
     state = args.get("spriteStateId") or ""
@@ -100,9 +119,35 @@ def launch(events, args):
     index = events.shots.setdefault(profile, len(events.shots) + 1)
     if index > 255:
         raise CompileError("too many projectile types in one scene")
+    return index, max(1, round(60 * lifetime)), round(speed * 16), offset
+
+
+def command(events, cmd, args):
     events.project.shots = True
+    if cmd == "EVENT_LAUNCH_PROJECTILE":
+        source = origin(events, args)
+        kind, life, speed, offset = definition(events, args)
+        return [f"game.launch(mut g, {kind}, {life}, {source}, {speed}, {offset})"]
+
+    events.project.shot_slots = True
+    index = number(args.get("slot", 0), "projectile slot", LIMIT - 1)
+    if cmd == "EVENT_LOAD_PROJECTILE_SLOT":
+        kind, life, speed, offset = definition(events, args)
+        events.loaded_slots.add(index)
+        return [
+            f"g.loadout[{index}] = game.Projectile {{ kind: {kind}, life: {life}, speed: {speed}, offset: {offset} }}"
+        ]
+
+    source = origin(events, args)
+    events.fired_slots.add(index)
+    # Copy the selected parameters once. Replacing a definition later does
+    # not change the sprite, lifetime, speed or hit scripts of a live shot.
+    ammo = f"ammo_{events.count}"
     return [
-        f"game.launch(mut g, {index}, {max(1, round(60 * lifetime))}, {x} + ({ox}i16), {y} - ({oy}i16), {angle}, {round(speed * 16)}, {offset})"
+        f"let {ammo} = g.loadout[{index}]",
+        f"if {ammo}.kind != 0 {{",
+        f"    game.launch(mut g, {ammo}.kind, {ammo}.life, {source}, {ammo}.speed, {ammo}.offset)",
+        "}",
     ]
 
 
@@ -203,6 +248,8 @@ class Collisions:
 
     def emit(self):
         room = self.room
+        for i in sorted(room.events.fired_slots - room.events.loaded_slots):
+            room.warn(f"projectile slot {i} has no load event in this scene")
         if not room.events.shots:
             return
         draw = [

@@ -43,7 +43,7 @@ def source(tmp_path):
             on("select", shot(directionType="anglevar", angleVariable="1", destroyOnHit=False)),
             on("start", shot(directionType="angle", angle=0, lifeTime=0.25)),
             on("up", shot(direction="right", lifeTime=0.1)),
-            on("down", *[shot(direction="right") for _ in range(5)]),
+            on("down", *[shot(direction="right") for _ in range(6)]),
         ],
         "actors": [
             {
@@ -94,16 +94,16 @@ def play(press, score):
     press("up", 5, 110)
     assert score() == 12
     press("down", 5, 220)
-    assert score() == 16
-    press("a", 5, 120)
     assert score() == 17
+    press("a", 5, 120)
+    assert score() == 18
     # Grouped actors are contact triggers. Stay in the hit box without
     # repeatedly applying the actor or player script.
     press("right", 24, 45)
-    assert score() == 28
+    assert score() == 29
     press("left", 60, 20)
     press("right", 32, 50)
-    assert score() == 39
+    assert score() == 40
 
 
 def test_projectile_oam_and_hits(demo):

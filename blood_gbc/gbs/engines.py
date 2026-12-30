@@ -478,13 +478,14 @@ def configure(source, project):
         bound = (
             "if g.engine == POINTNCLICK { if g.x >= g.width { g.x = g.width - 1 } } else " + bound
         )
-    # Travel and a larger set of actors require more work between VBlanks
-    # even in an otherwise tile-based project.
+    # Scripted movement, projectiles and crowded rooms can require a second
+    # display frame at normal speed even in an otherwise tile-based game.
     fast = (
         moving
         or project.camera_controls
         or project.parallax
         or project.travel
+        or project.shots
         or any(len(scene["actors"]) > 3 for scene in project.scenes)
     )
     step_speed = """let phase = 0u8

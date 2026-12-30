@@ -158,6 +158,27 @@ class ListSearch:
         return False if self.boolean else -1
 
 
+@dataclass(frozen=True)
+class ProjectileRef:
+    """A checked inline definition, distinct from a runtime slot number."""
+
+    definition: dict
+
+
+PROJECTILE_FIELDS = (
+    "spriteSheetId spriteStateId speed animSpeed loopAnim lifeTime initialOffset "
+    "destroyOnHit collisionGroup collisionMask"
+)
+PROJECTILE_LAUNCH = {
+    "launchProjectileInDirection": ("direction", "direction"),
+    "launchProjectileInAngle": ("angle", "angle"),
+    "launchProjectileInAngleVariable": ("anglevar", "angleVariable"),
+    "launchProjectileInActorDirection": ("actor", "otherActorId"),
+    "launchProjectileInSourceActorDirection": ("actor", ""),
+    "launchProjectileTowardsActor": ("target", "targetActorId"),
+}
+
+
 # Mapping a helper to an event keeps validation, variable ownership and
 # resource lookup identical for built-in events and plugin expansions.
 SIMPLE = {
@@ -193,6 +214,7 @@ SIMPLE = {
     "cameraSetBoundsToScriptValues": ("CAMERA_SET_BOUNDS", "x y width height units"),
     "cameraSetPropertyToScriptValue": ("CAMERA_PROPERTY_SET", "property value"),
     "cameraLock": ("CAMERA_LOCK", "speed axis preventScroll"),
+    "loadProjectile": ("LOAD_PROJECTILE_SLOT", "slot " + PROJECTILE_FIELDS),
     "playerBounce": ("PLAYER_BOUNCE", "height"),
     "inputAwait": ("AWAIT_INPUT", "input"),
     "inputScriptRemove": ("REMOVE_INPUT_SCRIPT", "input"),
@@ -248,6 +270,25 @@ class Expansion:
             if len(args) > len(names.split()):
                 raise PluginError(f"extra arguments to {name}")
             self.emit(command, **{k: arg(i) for i, k in enumerate(names.split())})
+        elif name == "getProjectileIndex":
+            keys = PROJECTILE_FIELDS.split()
+            if len(args) > len(keys):
+                raise PluginError("extra arguments to getProjectileIndex")
+            return ProjectileRef({key: arg(i) for i, key in enumerate(keys)})
+        elif name in PROJECTILE_LAUNCH:
+            mode, key = PROJECTILE_LAUNCH[name]
+            if len(args) > (4 if key else 3):
+                raise PluginError(f"extra arguments to {name}")
+            ref = arg(0)
+            if isinstance(ref, ProjectileRef):
+                cmd, values = "LAUNCH_PROJECTILE", ref.definition.copy()
+            elif type(ref) is int:
+                cmd, values = "LAUNCH_PROJECTILE_SLOT", {"slot": ref}
+            else:
+                raise PluginError("expected a projectile definition or slot")
+            if key:
+                values[key] = arg(3)
+            self.emit(cmd, **values, actorId=self.actor, x=arg(1), y=arg(2), directionType=mode)
         elif name == "callScript":
             values = arg(1, {})
             if not isinstance(values, dict):
@@ -510,8 +551,8 @@ class Expansion:
                 return helper.find(args)
             if not isinstance(helper, Helper):
                 raise PluginError("calls must target a supported event helper")
-            self.call(helper.name, args)
-            return UNDEFINED
+            result = self.call(helper.name, args)
+            return UNDEFINED if result is None else result
         raise PluginError(f"unsupported plugin expression {kind}")
 
     def statement(self, node):
@@ -579,6 +620,14 @@ class Expansion:
 
 
 def binary(op, a, b):
+    # GB Studio event modules commonly guard a resolved projectile with
+    # "index < 0". The backend binds its ID later, during scene compilation.
+    if isinstance(a, ProjectileRef):
+        if b == 0 and op in ("<", ">="):
+            return op == ">="
+        if b == -1 and op in ("==", "===", "!=", "!=="):
+            return op.startswith("!")
+        raise PluginError("projectile references can only be checked for availability")
     numeric = type(a) in (int, float) and type(b) in (int, float)
     if (
         op in ("===", "!==", "==", "!=")

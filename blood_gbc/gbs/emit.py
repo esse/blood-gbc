@@ -165,7 +165,7 @@ def main_module(project):
         .replace("// RESET_INPUT", reset_input)
         .replace("// RESET_STATES", states.reset(project))
         .replace("// RESET_CAMERA", camera.reset(project))
-        .replace("// RESET_SHOTS", "for i in 0..4 { g.shots[i].kind = 0 }" if project.shots else "")
+        .replace("// RESET_SHOTS", shots.reset(project))
         .replace("// INPUT_SCRIPTS", inputs)
         .replace("// SCENE_UPDATE", "if !g.next { scene_update(mut g) }" if project.updates else "")
         .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)) + handlers)

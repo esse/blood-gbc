@@ -111,6 +111,8 @@ class Events:
         self.functions = []
         self.custom = []
         self.shots = {}
+        self.loaded_slots = set()
+        self.fired_slots = set()
         self.masked_actors = set()
         self.compiled_scripts = {}
         self.compiling = set()
@@ -499,8 +501,8 @@ class Events:
                 "g.buffer = 0",
                 "g.coyote = 0",
             ]
-        if cmd == "EVENT_LAUNCH_PROJECTILE":
-            return shots.launch(self, args)
+        if cmd in shots.COMMANDS:
+            return shots.command(self, cmd, args)
         if cmd == "EVENT_SOUND_PLAY_EFFECT":
             return sound_effect(self.project, args)
         if cmd in ("EVENT_SET_INPUT_SCRIPT", "EVENT_REMOVE_INPUT_SCRIPT"):

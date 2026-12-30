@@ -214,6 +214,7 @@ class Project:
     state_callbacks: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     contacts: bool = False
     shots: bool = False
+    shot_slots: bool = False
     modes: set[str] = field(default_factory=set)
     engine_fields: dict = field(default_factory=dict)
     ladders: bool = False
