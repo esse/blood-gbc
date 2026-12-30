@@ -33,6 +33,7 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                         "file": filename,
                         "id": scene["id"],
                         "name": scene.get("name", ""),
+                        "type": scene.get("type", "TOPDOWN"),
                         "engine": scene["mode"],
                         "width": room.bg.width,
                         "height": room.bg.height,
@@ -81,6 +82,7 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
             "variables": project.variables,
             "arrays": project.arrays,
             "music": tracks,
+            "plugins": project.plugins.inventory,
             "constants": {
                 key: item.get("value") for key, item in project.assets["constant"].items()
             },

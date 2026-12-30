@@ -1,0 +1,80 @@
+# GB Studio plugins
+
+Run `blood-gbc import-gbs path/to/project.gbsproj port --strict` to check a project and produce editable Blood source. The importer looks under the project's [GB Studio plugins directory](https://www.gbstudio.dev/docs/extending-gbstudio/plugins/). It never installs dependencies, starts a JavaScript runtime, calls a build script, or compiles a plugin's C, assembly or GBVM. The generated package can be moved away from the original project.
+
+Check `port/import.json` for the plugin folders, versions, imported asset IDs, event implementations, scene mappings and warnings. Omit `--strict` to inspect a partial conversion. Unknown commands are skipped with a warning and an unknown scene type uses top-down movement. A malformed resource, an ambiguous ID or an escaping path stops the import in either mode.
+
+## Asset packs
+
+An asset pack can be nested, for example `plugins/studio/flight kit/backgrounds/dock.png`. Save the project in GB Studio so the corresponding `.png.gbsres` sidecar and scene references exist. The importer uses the actual relative asset path and the ID from the sidecar. In single-file projects a resource can instead specify `"plugin": "studio/flight kit"` and `"filename": "dock.png"`.
+
+The supported asset folders are `backgrounds`, `sprites`, `tilesets` and `music`. The usual [graphics limits](gb-studio.md) and [tracker formats](music.md) apply. Palette, actor and trigger prefab and custom script resources can also live in plugins. Relative paths cannot contain parent references. Symlinks may not take the importer outside the project.
+
+## Event plugins
+
+Place a module in `plugins/flight/events/eventReward.js`. This example gives the player a configurable reward, then runs the attached events.
+
+```js
+const id = "EVENT_REWARD";
+const fields = [
+  { key: "score", type: "variable", defaultValue: "0" },
+  { key: "points", type: "number", defaultValue: 3 },
+  { key: "true", type: "events" }
+];
+const compile = (input, helpers) => {
+  const { variableAdd, compileEvents } = helpers;
+  variableAdd(input.score, input.points);
+  compileEvents(input.true || []);
+};
+module.exports = { id, fields, compile };
+```
+
+The [translator](../blood_gbc/gbs/event_js.py) uses a JavaScript syntax tree. It translates a bounded subset of the [GB Studio event interface](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/project/loadScriptEventHandlers.ts). It reads literal field defaults, input properties and child scripts. Local declarations, object destructuring, arrays and objects, simple templates, arithmetic, comparisons, short-circuit logic, early return and conditional branches can depend on the editor's input values. Use a helper such as `ifScriptValue` to branch on a variable at cartridge runtime.
+
+| Purpose | Supported helpers |
+| --- | --- |
+| Dialogue, script flow and input | `textDialogue`, `waitScriptValue`, `wait` (frames), `compileEvents`, `scriptEnd`, `inputAwait`, `inputScriptSet`, `inputScriptRemove`, `ifInput`, `ifScriptValue`, `ifVariableTrue`, `ifVariableFalse` |
+| Variables | `variableSetToValue`, `variableSetToScriptValue`, `variableCopy`, `variableInc`, `variableDec`, `variableAdd` |
+| World | `actorSetActive`, `actorSetById`, `actorSetDirection`, `actorSetDirectionToScriptValue`, `actorSetPosition`, `actorSetPositionToScriptValues`, `actorShow`, `actorHide`, `sceneSwitch`, `sceneSwitchUsingScriptValues` |
+| Audio and engine | `musicPlay`, `musicStop`, `musicSetMuteMask`, `musicRoutineSet`, `engineFieldSetToScriptValue`, `engineFieldSetToDefault`, `engineFieldStoreInVariable` |
+
+An unsupported helper, file access or unsupported JavaScript construct in the selected code path rejects that invocation before its helper calls are emitted. Editor labels and unused declarations are ignored. Raw VM instructions, imported functions, arbitrary function calls, assignments, loops and dynamic code are outside this subset. Each module is limited to 256 KiB. Each expansion has a budget of 4,096 translation steps, and the normal 24-level and 16,384-event limits apply to generated scripts.
+
+## Custom scene types and event adapters
+
+A native [engine plugin](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/compiler/enginePlugins.ts) can declare a new scene type in `engine/engine.json`. To port its behavior, add `blood-gbc.json` at the plugin root beside `engine/` or `events/`. The following adapter maps the plugin's `GLIDER` scene type to the adventure controller, initializes a flag, and increments a counter each update. It also supplies a replacement for an event named `EVENT_BONUS`.
+
+```json
+{
+  "format": 1,
+  "sceneTypes": {
+    "GLIDER": {
+      "base": "ADVENTURE",
+      "init": [
+        { "command": "EVENT_SET_TRUE", "args": { "variable": "1" } }
+      ],
+      "update": [
+        { "command": "EVENT_INC_VALUE", "args": { "variable": "2" } }
+      ]
+    }
+  },
+  "events": {
+    "EVENT_BONUS": {
+      "defaults": { "amount": 5 },
+      "script": [
+        {
+          "command": "EVENT_VARIABLE_MATH",
+          "args": { "vectorX": "0", "operation": "add", "value": { "$arg": "amount" } }
+        },
+        { "$children": "true" }
+      ]
+    }
+  }
+}
+```
+
+A scene may also map directly to a base name such as `"GLIDER": "SHMUP"`. The six bases are `TOPDOWN`, `PLATFORM`, `ADVENTURE`, `SHMUP`, `POINTNCLICK` and `LOGO`. The custom scene's own player sprite setting takes priority. The init hook runs before the scene's start script. The update hook runs after the controller and actor updates when the game loop is free. Script waits are synchronous.
+
+An event may be a bare list of events if it has no defaults. `$arg` inserts one input value and `$children` splices a named block into an event list. Values are data and are never interpolated into Blood source. The adapter takes precedence over a JavaScript event of the same ID in the same folder. Two different plugins declaring the same event or scene type produce an error.
+
+A mapping implements only its selected controller and explicit hooks. The importer cannot infer the behavior of native code, replacement files, patches or version-specific engine variants. Review the adapter against the original plugin and test the resulting ROM.

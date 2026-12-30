@@ -325,8 +325,9 @@ class Room:
 
     def actors(self):
         settings = self.project.settings
-        default_player = settings.get("defaultPlayerSprites", {}).get(
-            self.scene.get("type", "TOPDOWN")
+        defaults = settings.get("defaultPlayerSprites", {})
+        default_player = defaults.get(self.scene.get("type", "TOPDOWN")) or defaults.get(
+            self.scene["mode"]
         )
         key = (
             self.scene.get("playerSpriteSheetId")
@@ -408,8 +409,10 @@ class Room:
 
     def render(self):
         self.maps()
+        self.bodies["start"] += self.events.script(self.scene, "adapterInit")
         self.bodies["start"] += self.events.script(self.scene)
         self.actors()
+        self.bodies["scene_update"] += self.events.script(self.scene, "adapterUpdate")
         for prop in ("playerHit1Script", "playerHit2Script", "playerHit3Script"):
             if self.scene.get(prop):
                 self.warn(f"{prop} is not executed")

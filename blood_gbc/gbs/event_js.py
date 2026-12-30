@@ -1,0 +1,484 @@
+"""Static translation of a small subset of GB Studio event modules.
+
+Tree-sitter parses the file. Only data expressions and calls to the helpers
+below are accepted in compile(). There is no JavaScript runtime or module
+loader and no way to emit raw Blood or assembly from a plugin.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+
+import tree_sitter_javascript
+from tree_sitter import Language, Node, Parser
+
+LANGUAGE = Language(tree_sitter_javascript.language())
+UNDEFINED = object()
+HELPERS = object()
+
+
+class PluginError(Exception):
+    """The module or one use of it cannot be translated faithfully."""
+
+
+class Builtin(dict):
+    """Prevent a helper from calling the plugin that overrides its event ID."""
+
+
+def children(node):
+    return [child for child in node.named_children if child.type != "comment"]
+
+
+def field(node, name):
+    child = node.child_by_field_name(name)
+    if child is None:
+        raise PluginError(f"expected {name} in {node.type}")
+    return child
+
+
+def text(node):
+    return node.text.decode("utf-8")
+
+
+def string(node):
+    token = text(node)
+    if token.startswith("'"):
+        token = '"' + token[1:-1].replace("\\'", "'").replace('"', '\\"') + '"'
+    try:
+        return json.loads(token)
+    except ValueError as err:
+        raise PluginError("unsupported string escape") from err
+
+
+def properties(node):
+    if node.type != "object":
+        raise PluginError("expected an object literal")
+    result = {}
+    for entry in children(node):
+        if entry.type == "pair":
+            key = field(entry, "key")
+            name = string(key) if key.type == "string" else text(key)
+            result[name] = field(entry, "value")
+        elif entry.type == "shorthand_property_identifier":
+            result[text(entry)] = entry
+        elif entry.type == "method_definition":
+            result[text(field(entry, "name"))] = entry
+        else:
+            raise PluginError(f"unsupported object entry {entry.type}")
+    return result
+
+
+def scalar(value):
+    if value is UNDEFINED:
+        return "undefined"
+    if isinstance(value, str):
+        return value
+    if value is None or type(value) in (int, float, bool):
+        return json.dumps(value)
+    raise PluginError("expected a scalar plugin value")
+
+
+def truth(value):
+    return isinstance(value, (dict, list)) or (value is not UNDEFINED and bool(value))
+
+
+@dataclass(frozen=True)
+class Helper:
+    name: str
+
+
+@dataclass(frozen=True)
+class ListSearch:
+    items: list
+    boolean: bool
+
+    def find(self, args):
+        if len(args) != 1 or isinstance(args[0], (dict, list)):
+            raise PluginError("expected a scalar search key")
+        for i, item in enumerate(self.items):
+            if type(item) is type(args[0]) and item == args[0]:
+                return True if self.boolean else i
+        return False if self.boolean else -1
+
+
+# Mapping a helper to an event keeps validation, variable ownership and
+# resource lookup identical for built-in events and plugin expansions.
+SIMPLE = {
+    "variableInc": ("INC_VALUE", "variable"),
+    "variableDec": ("DEC_VALUE", "variable"),
+    "variableSetToValue": ("SET_VALUE", "variable value"),
+    "variableSetToScriptValue": ("SET_VALUE", "variable value"),
+    "actorSetPositionToScriptValues": ("ACTOR_SET_POSITION", "actorId x y units"),
+    "actorSetDirectionToScriptValue": ("ACTOR_SET_DIRECTION", "actorId direction"),
+    "sceneSwitchUsingScriptValues": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
+    "sceneSwitch": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
+    "inputAwait": ("AWAIT_INPUT", "input"),
+    "inputScriptRemove": ("REMOVE_INPUT_SCRIPT", "input"),
+    "musicPlay": ("MUSIC_PLAY", "musicId loop"),
+    "musicStop": ("MUSIC_STOP", ""),
+    "engineFieldSetToScriptValue": ("ENGINE_FIELD_SET", "engineFieldKey value"),
+    "engineFieldSetToDefault": ("ENGINE_FIELD_SET", "engineFieldKey"),
+    "engineFieldStoreInVariable": ("ENGINE_FIELD_STORE", "engineFieldKey value"),
+    "scriptEnd": ("END", ""),
+}
+
+
+class Expansion:
+    def __init__(self, definitions):
+        self.definitions = definitions
+        self.env = {"undefined": UNDEFINED}
+        self.actor = "$self$"
+        self.events = []
+        self.remaining = 4096
+
+    def emit(self, cmd, branches=None, **args):
+        args = {k: v for k, v in args.items() if v is not UNDEFINED}
+        self.events.append(Builtin(command="EVENT_" + cmd, args=args, children=branches or {}))
+
+    def call(self, name, args):
+        def arg(i, default=UNDEFINED):
+            return args[i] if i < len(args) and args[i] is not UNDEFINED else default
+
+        def paths(i):
+            return {"true": arg(i, []), "false": arg(i + 1, [])}
+
+        if name in SIMPLE:
+            command, names = SIMPLE[name]
+            if len(args) > len(names.split()):
+                raise PluginError(f"extra arguments to {name}")
+            self.emit(command, **{k: arg(i) for i, k in enumerate(names.split())})
+        elif name == "compileEvents":
+            events = arg(0, [])
+            if not isinstance(events, list) or len(self.events) + len(events) > 16384:
+                raise PluginError("invalid or oversized compileEvents block")
+            self.events.extend(events)
+        elif name in ("wait", "waitScriptValue"):
+            if arg(1) == "time":
+                self.emit("WAIT", time=arg(0))
+            else:
+                self.emit("WAIT", units="frames", frames=arg(0))
+        elif name == "textDialogue":
+            self.emit(
+                "TEXT", text=arg(0, " "), avatarId=arg(1), closeWhen=arg(12), closeButton=arg(13)
+            )
+        elif name == "variableAdd":
+            self.emit("VARIABLE_MATH", vectorX=arg(0), value=arg(1), operation="add")
+        elif name == "variableCopy":
+            self.emit("SET_VALUE", variable=arg(0), value={"type": "variable", "value": arg(1)})
+        elif name in ("actorSetActive", "actorSetById"):
+            self.actor = arg(0)
+        elif name in ("actorHide", "actorShow"):
+            self.emit(
+                "ACTOR_HIDE" if name == "actorHide" else "ACTOR_SHOW", actorId=arg(0, self.actor)
+            )
+        elif name == "actorSetDirection":
+            self.emit("ACTOR_SET_DIRECTION", actorId=self.actor, direction=arg(0))
+        elif name == "actorSetPosition":
+            self.emit("ACTOR_SET_POSITION", actorId=self.actor, x=arg(0), y=arg(1))
+        elif name == "ifScriptValue":
+            self.emit("IF", paths(1), condition=arg(0))
+        elif name == "ifInput":
+            self.emit("IF_INPUT", paths(1), input=arg(0))
+        elif name in ("ifVariableTrue", "ifVariableFalse"):
+            self.emit(
+                "IF_TRUE" if name == "ifVariableTrue" else "IF_FALSE", paths(1), variable=arg(0)
+            )
+        elif name == "inputScriptSet":
+            self.emit("SET_INPUT_SCRIPT", {"true": arg(2, [])}, input=arg(0), override=arg(1))
+        elif name == "musicRoutineSet":
+            self.emit("SET_MUSIC_ROUTINE", {"true": arg(1, [])}, routine=arg(0))
+        elif name == "musicSetMuteMask":
+            self.emit("MUTE_CHANNEL", channels=[i for i in range(4) if truth(arg(i))])
+        else:
+            raise PluginError(f"unsupported event helper {name}")
+
+    def bind(self, node, value):
+        if node.type in ("identifier", "shorthand_property_identifier_pattern"):
+            self.env[text(node)] = value
+        elif node.type == "object_pattern":
+            for entry in children(node):
+                if entry.type == "pair_pattern":
+                    name, target = text(field(entry, "key")), field(entry, "value")
+                elif entry.type == "shorthand_property_identifier_pattern":
+                    name, target = text(entry), entry
+                else:
+                    raise PluginError(f"unsupported destructuring {entry.type}")
+                self.bind(target, self.member(value, name))
+        else:
+            raise PluginError(f"unsupported binding {node.type}")
+
+    @staticmethod
+    def member(value, key):
+        if value is HELPERS and isinstance(key, str):
+            if key == "event":
+                # Subscript symbols are assigned locally by the Blood emitter.
+                return {"symbol": ""}
+            return Helper(key)
+        if isinstance(value, dict) and isinstance(key, str):
+            return value.get(key, UNDEFINED)
+        if isinstance(value, list) and key in ("indexOf", "includes"):
+            return ListSearch(value, key == "includes")
+        if isinstance(value, (list, str)):
+            if key == "length":
+                return len(value)
+            if type(key) is int and 0 <= key < len(value):
+                return value[key]
+        raise PluginError("unsupported property access")
+
+    def expression(self, node, depth=0):
+        self.remaining -= 1
+        if self.remaining < 0 or depth > 48:
+            raise PluginError("plugin expression limit exceeded")
+
+        def expr(child):
+            return self.expression(child, depth + 1)
+
+        kind = node.type
+        if kind in ("identifier", "shorthand_property_identifier"):
+            name = text(node)
+            if name in self.env:
+                return self.env[name]
+            if name in self.definitions:
+                return expr(self.definitions[name])
+            raise PluginError(f"unknown plugin binding {name}")
+        if kind in ("true", "false", "null", "number"):
+            token = text(node)
+            value = int(token, 16) if token.lower().startswith("0x") else json.loads(token)
+            if type(value) in (float, int) and not abs(value) <= 2**53 - 1:
+                raise PluginError("plugin number is out of range")
+            return value
+        if kind == "string":
+            return string(node)
+        if kind == "object":
+            return {k: expr(v) for k, v in properties(node).items()}
+        if kind == "array":
+            return [expr(n) for n in children(node)]
+        if kind in ("parenthesized_expression", "template_substitution"):
+            return expr(children(node)[0])
+        if kind == "template_string":
+            chunks = []
+            for part in children(node):
+                if part.type == "string_fragment":
+                    chunks.append(text(part))
+                elif part.type == "template_substitution":
+                    chunks.append(scalar(expr(part)))
+                else:
+                    raise PluginError("unsupported template escape")
+            if sum(map(len, chunks)) > 65536:
+                raise PluginError("oversized plugin string")
+            return "".join(chunks)
+        if kind in ("member_expression", "subscript_expression"):
+            obj = expr(field(node, "object"))
+            if kind == "member_expression":
+                key = text(field(node, "property"))
+            else:
+                key = expr(field(node, "index"))
+            return self.member(obj, key)
+        if kind == "ternary_expression":
+            branch = "consequence" if truth(expr(field(node, "condition"))) else "alternative"
+            return expr(field(node, branch))
+        if kind == "unary_expression":
+            op = text(field(node, "operator"))
+            val = expr(field(node, "argument"))
+            if op == "!":
+                return not truth(val)
+            if op == "typeof":
+                if val is UNDEFINED:
+                    return "undefined"
+                return {bool: "boolean", int: "number", float: "number", str: "string"}.get(
+                    type(val), "object"
+                )
+            if op == "-" and type(val) in (int, float):
+                return -val
+        if kind == "binary_expression":
+            op = text(field(node, "operator"))
+            a = expr(field(node, "left"))
+            if (
+                (op == "&&" and not truth(a))
+                or (op == "||" and truth(a))
+                or (op == "??" and a is not UNDEFINED and a is not None)
+            ):
+                return a
+            b = expr(field(node, "right"))
+            if op in ("&&", "||", "??"):
+                return b
+            return binary(op, a, b)
+        if kind == "call_expression":
+            helper = expr(field(node, "function"))
+            args = [expr(n) for n in children(field(node, "arguments"))]
+            if isinstance(helper, ListSearch):
+                self.remaining -= len(helper.items)
+                if self.remaining < 0:
+                    raise PluginError("plugin list search limit exceeded")
+                return helper.find(args)
+            if not isinstance(helper, Helper):
+                raise PluginError("calls must target a supported event helper")
+            self.call(helper.name, args)
+            return UNDEFINED
+        raise PluginError(f"unsupported plugin expression {kind}")
+
+    def statement(self, node):
+        self.remaining -= 1
+        if self.remaining < 0:
+            raise PluginError("plugin statement limit exceeded")
+        kind = node.type
+        if kind == "statement_block":
+            saved = self.env.copy()
+            try:
+                return any(self.statement(child) for child in children(node))
+            finally:
+                self.env = saved
+        if kind == "if_statement":
+            if truth(self.expression(field(node, "condition"))):
+                return self.statement(field(node, "consequence"))
+            if alternative := node.child_by_field_name("alternative"):
+                return self.statement(children(alternative)[0])
+        elif kind in ("lexical_declaration", "variable_declaration"):
+            for decl in children(node):
+                self.bind(field(decl, "name"), self.expression(field(decl, "value")))
+        elif kind in ("expression_statement", "return_statement"):
+            for expression in children(node):
+                self.expression(expression)
+            return kind == "return_statement"
+        elif kind != "empty_statement":
+            raise PluginError(f"unsupported plugin statement {kind}")
+        return False
+
+
+def binary(op, a, b):
+    numeric = type(a) in (int, float) and type(b) in (int, float)
+    if (
+        op in ("===", "!==", "==", "!=")
+        and not isinstance(a, (dict, list))
+        and not isinstance(b, (dict, list))
+    ):
+        if not (numeric or type(a) is type(b)) and op in ("==", "!="):
+            raise PluginError("loose comparison between different types")
+        return ((numeric or type(a) is type(b)) and a == b) != op.startswith("!")
+    if op == "+" and (isinstance(a, str) or isinstance(b, str)):
+        string = scalar(a) + scalar(b)
+        if len(string) > 65536:
+            raise PluginError("oversized plugin string")
+        return string
+    if numeric:
+        if op in ("<", ">", "<=", ">="):
+            return {"<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b}[op]
+        if op in ("+", "-", "*", "/"):
+            value = {
+                "+": lambda: a + b,
+                "-": lambda: a - b,
+                "*": lambda: a * b,
+                "/": lambda: a / b,
+            }[op]()
+            if math.isfinite(value) and abs(value) <= 2**53 - 1:
+                return value
+    raise PluginError(f"unsupported plugin operation {op}")
+
+
+@dataclass
+class Event:
+    id: str
+    definitions: dict
+    defaults: dict
+    compile: Node
+
+    def expand(self, args, branches):
+        try:
+            run = Expansion(self.definitions)
+            params = self.compile.child_by_field_name("parameters")
+            bindings = children(params) if params else [field(self.compile, "parameter")]
+            if len(bindings) > 2:
+                raise PluginError("expected compile(input, helpers)")
+            values = [{**self.defaults, **args, **branches}, HELPERS]
+            for i, binding in enumerate(bindings):
+                run.bind(binding, values[i])
+            body = field(self.compile, "body")
+            if body.type == "statement_block":
+                run.statement(body)
+            else:
+                run.expression(body)
+            return run.events
+        except (ValueError, TypeError, ArithmeticError, RecursionError) as err:
+            raise PluginError("unsupported plugin arguments or expression") from err
+
+
+def read_event(path):
+    if path.stat().st_size > 256 * 1024:
+        raise PluginError("event module exceeds 256 KiB")
+    try:
+        src = path.read_text(encoding="utf-8-sig").encode()
+        root = Parser(LANGUAGE).parse(src).root_node
+        if root.has_error:
+            raise PluginError("invalid JavaScript syntax")
+        return parse_event(root)
+    except (UnicodeError, ValueError, TypeError, ArithmeticError, RecursionError) as err:
+        raise PluginError("invalid event module") from err
+
+
+def parse_event(root):
+    definitions = {}
+    exports = {}
+    for node in children(root):
+        if node.type in ("lexical_declaration", "variable_declaration"):
+            for decl in children(node):
+                definitions[text(field(decl, "name"))] = field(decl, "value")
+        elif node.type == "function_declaration":
+            definitions[text(field(node, "name"))] = node
+        elif node.type == "export_statement":
+            exports = properties(field(node, "value"))
+        elif node.type == "expression_statement":
+            assignment = children(node)[0]
+            if assignment.type == "string":
+                continue
+            if assignment.type != "assignment_expression":
+                raise PluginError("unsupported top-level statement")
+            name = text(field(assignment, "left"))
+            value = field(assignment, "right")
+            if name == "module.exports":
+                exports = properties(value)
+            elif name.startswith(("exports.", "module.exports.")):
+                exports[name.split(".")[-1]] = value
+            else:
+                raise PluginError("unsupported top-level assignment")
+        elif node.type != "empty_statement":
+            raise PluginError(f"unsupported top-level {node.type}")
+
+    def resolve(node):
+        if node is not None and node.type in ("identifier", "shorthand_property_identifier"):
+            return definitions.get(text(node), node)
+        return node
+
+    if "id" not in exports or "compile" not in exports:
+        raise PluginError("expected an exported event id and compile function")
+    compile_fn = resolve(exports["compile"])
+    if compile_fn.type not in (
+        "arrow_function",
+        "method_definition",
+        "function_declaration",
+        "function_expression",
+    ):
+        raise PluginError("unsupported compile function")
+    run = Expansion(definitions)
+    event_id = run.expression(exports["id"])
+    defaults = {}
+
+    def fields(node, depth=0):
+        node = resolve(node)
+        if node is None or node.type != "array" or depth > 16:
+            return
+        for item in children(node):
+            item = resolve(item)
+            if item.type != "object":
+                continue
+            props = properties(item)
+            if "fields" in props:
+                fields(props["fields"], depth + 1)
+            if "key" in props and "defaultValue" in props:
+                key = run.expression(props["key"])
+                if isinstance(key, str):
+                    defaults[key] = run.expression(props["defaultValue"])
+
+    fields(exports.get("fields"))
+    return Event(event_id, definitions, defaults, compile_fn)

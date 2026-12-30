@@ -7,8 +7,12 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .. import CompileError
+
+if TYPE_CHECKING:
+    from .plugins import Plugins
 
 DIRECTIONS = ("right", "left", "up", "down")
 MODES = ("TOPDOWN", "LOGO", "ADVENTURE", "PLATFORM", "POINTNCLICK", "SHMUP")
@@ -130,6 +134,7 @@ class Project:
     settings: dict
     scenes: list[dict]
     assets: dict[str, dict[str, dict]]
+    plugins: Plugins
     warnings: list[str] = field(default_factory=list)
     variables: dict[str, int] = field(default_factory=dict)
     arrays: dict[str, dict] = field(default_factory=dict)
@@ -172,20 +177,13 @@ class Project:
         if not isinstance(filename, str) or not filename:
             raise CompileError(f"{kind} {key!r} needs a filename")
         name = Path(filename.replace("\\", "/"))
-        if name.is_absolute() or ".." in name.parts:
+        if name.is_absolute() or ".." in name.parts or ":" in filename:
             raise CompileError(f"invalid project asset path {filename!r}")
         root = self.path.parent
         folder = root / "assets"
         if item.get("plugin"):
-            plugin = item["plugin"]
-            if (
-                not isinstance(plugin, str)
-                or not re.fullmatch(r"[\w./-]+", plugin)
-                or ".." in Path(plugin).parts
-                or plugin.startswith("/")
-            ):
-                raise CompileError("invalid plugin asset directory")
-            folder = root / "plugins" / plugin
+            # Plugin directories have been normalized and checked during discovery.
+            folder = root / "plugins" / item["plugin"]
         return safe_path(root, folder / ASSET_DIRS[kind] / name)
 
     def image(self, kind, key):
@@ -212,6 +210,8 @@ class Project:
 
 
 def load(path: Path) -> Project:
+    from .plugins import Plugins
+
     if path.is_dir():
         matches = sorted(path.glob("*.gbsproj"))
         if len(matches) != 1:
@@ -262,6 +262,7 @@ def load(path: Path) -> Project:
             if parent not in folders:
                 raise CompileError(f"orphaned {kind} resource {items[0].get('id')!r}")
             folders[parent][kind + "s"] = sorted(items, key=order)
+    plugins = Plugins(root, resources)
     scenes = sorted(resources["scene"], key=order)
     if not 1 <= len(scenes) <= 255:
         raise CompileError("expected 1..255 GB Studio scenes")
@@ -276,7 +277,10 @@ def load(path: Path) -> Project:
                 raise CompileError(f"missing or duplicate {kind} id {key!r}")
             by_id[key] = item
         assets[kind] = by_id
-    project = Project(path, str(data.get("name", path.stem)), version, settings, scenes, assets)
+    project = Project(
+        path, str(data.get("name", path.stem)), version, settings, scenes, assets, plugins
+    )
+    project.warnings.extend(plugins.warnings)
     for entry in fields:
         key = entry.get("id")
         if not isinstance(key, str) or not key:
@@ -287,6 +291,11 @@ def load(path: Path) -> Project:
         label = f"scene {i} ({scene.get('name') or scene['id']})"
         scene["label"] = label
         mode = scene.get("type", "TOPDOWN")
+        adapter = plugins.scenes.get(mode)
+        if adapter:
+            mode = adapter["base"]
+        scene["adapterInit"] = adapter["init"] if adapter else []
+        scene["adapterUpdate"] = adapter["update"] if adapter else []
         if mode not in MODES:
             project.warn(f"{label}: {scene.get('type')} uses top-down movement")
             mode = "TOPDOWN"

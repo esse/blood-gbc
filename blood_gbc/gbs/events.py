@@ -8,6 +8,7 @@ import textwrap
 
 from .. import CompileError
 from .engines import scroll_speed
+from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
 
 COMPARE = {"eq": "==", "ne": "!=", "lt": "<", "gt": ">", "lte": "<=", "gte": ">="}
@@ -547,8 +548,12 @@ class Events:
             if self.count > 16384:
                 raise CompileError("expanded event count exceeds 16,384 in one scene")
             try:
-                body.extend(self.command(cmd, args, children, depth))
-            except Unsupported as exc:
+                plugin = self.project.plugins.events.get(cmd)
+                if plugin is not None and not isinstance(event, Builtin):
+                    body.extend(self.block(plugin.expand(args, children), depth + 1))
+                else:
+                    body.extend(self.command(cmd, args, children, depth))
+            except (Unsupported, PluginError) as exc:
                 self.warn(f"skipped {cmd} ({exc})" if str(exc) != cmd else f"skipped {cmd}")
             if body and body[-1] == "return":
                 break
