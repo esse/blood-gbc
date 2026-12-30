@@ -29,6 +29,7 @@ On Ubuntu 24.04 the build prerequisites are `python3-venv build-essential bison 
 | Command | Cartridge | What to look for |
 | --- | --- | --- |
 | `make sky-relay` | `build/sky-relay.gbc` | [Six controllers](docs/scene-engines.md), [plugin events](docs/plugins.md), projectiles, parallax and [music with effects](docs/music.md) |
+| `make crosswind` | `build/crosswind.gbc` | [A flight drill](samples/crosswind/README.md) with a JavaScript wind profile, patched C airbrake and 64 Hz tracker. Requires SDCC. |
 | `make hello` | `build/hello.gbc` | [Two lines of text](examples/hello/main.blood) using a custom color palette |
 | `make glow` | `build/glow.gbc` | Animated sprites, tiles in both VRAM banks, sound, collision and input |
 | `make counter` | `build/counter.gbc` | [MBC5 save example](examples/counter/main.blood). The number increments each time the emulator saves and reopens the cartridge. |

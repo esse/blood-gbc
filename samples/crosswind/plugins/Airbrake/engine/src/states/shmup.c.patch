@@ -1,0 +1,6 @@
+--- a/src/states/shmup.c
++++ b/src/states/shmup.c
+@@ -4,2 +4,2 @@
+ #define CRUISE_SPEED 24
+-#define BRAKE_SPEED 24
++#define BRAKE_SPEED 4

@@ -3,7 +3,7 @@ VENV ?= .venv
 PY := $(VENV)/bin/python
 GBC := $(VENV)/bin/blood-gbc
 
-.PHONY: setup setup-native examples hello glow counter orbits harbor sky-relay test test-all lint art
+.PHONY: setup setup-native examples hello glow counter orbits harbor sky-relay crosswind test test-all lint art
 
 setup:
 	$(PYTHON) tools/bootstrap.py
@@ -39,14 +39,17 @@ harbor:
 sky-relay:
 	$(GBC) build samples/sky-relay/project.gbsproj --mbc5 --strict -o build/sky-relay.gbc --title "SKY RELAY"
 
+crosswind: setup-native
+	$(PY) samples/crosswind/prepare.py --build build/crosswind.gbc
+
 art:
 	$(GBC) art examples/glow/art.tiles --namespace glow.art
 	$(GBC) art examples/orbits/objects.tiles --namespace orbits.objects
 	$(GBC) art examples/orbits/sky.png --namespace orbits.sky
 
 lint:
-	$(PY) -m ruff check blood_gbc tests tools
-	$(PY) -m ruff format --check blood_gbc tests tools
+	$(PY) -m ruff check blood_gbc tests tools samples/crosswind
+	$(PY) -m ruff format --check blood_gbc tests tools samples/crosswind
 	$(GBC) art examples/glow/art.tiles --namespace glow.art --check
 	$(GBC) art examples/orbits/objects.tiles --namespace orbits.objects --check
 	$(GBC) art examples/orbits/sky.png --namespace orbits.sky --check
