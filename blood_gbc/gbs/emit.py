@@ -10,6 +10,7 @@ from . import (
     animations,
     boxes,
     camera,
+    checkpoints,
     engines,
     expressions,
     fades,
@@ -59,7 +60,7 @@ def dispatch(count):
     return "\n\n".join(lines)
 
 
-def main_module(project):
+def main_module(project, rooms):
     settings = project.settings
     start = project.scene_index(settings.get("startSceneId") or project.scenes[0]["id"])
     x, y = number(settings.get("startX", 9), "startX"), number(settings.get("startY", 9), "startY")
@@ -164,6 +165,12 @@ def main_module(project):
             )
         handlers += "\n\n" + function("music_update", "mut g: World", body)
         music = "music_update(mut g)\n                if g.next { continue }"
+    checkpoint_source = None
+    if project.rate_limits:
+        fields.append(("frame_offset", "u16", 0))
+    if project.saves:
+        fields.append(("resume_record", "u16", 0))
+        checkpoint_source = checkpoints.module(project, fields, rooms)
     declaration = "\n".join(
         [
             f"const STEP: u8 = {int(speed)}",
@@ -184,6 +191,16 @@ def main_module(project):
     source = (PACKAGE / "template/overworld.blood").read_text()
     source = engines.configure(source, project)
     source = timers.configure(source, project)
+    if project.saves:
+        source = source.replace(
+            "place(mut g)\n                start(mut g)",
+            """if g.resume_record != 0 {
+                    resume_game(mut g)
+                } else {
+                    place(mut g)
+                    start(mut g)
+                }""",
+        )
     return (
         source.replace("// WORLD_DECLARATION", declaration)
         .replace("// WORLD_INITIALIZER", initial)
@@ -194,7 +211,8 @@ def main_module(project):
         .replace("// RESET_SHOTS", shots.reset(project))
         .replace("// INPUT_SCRIPTS", inputs)
         .replace("// SCENE_UPDATE", "if !g.next { scene_update(mut g) }" if project.updates else "")
-        .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)) + handlers)
+        .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)) + handlers),
+        checkpoint_source,
     )
 
 

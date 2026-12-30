@@ -28,6 +28,7 @@ pub extern service Console {
     /// Reproducible game randomness. A zero seed selects the default seed of one.
     fn seed(value: u16) = "gbc_seed"
     fn random_word() -> u16 = "gbc_random_word"
+    fn random_state() -> u16 = "gbc_random_state"
     fn scroll(x: u8, y: u8) = "gbc_scroll"
     /// Place splits at multiples of eight pixels. Zero omits a split.
     fn parallax(first_y: u8, top_x: u8, second_y: u8, middle_x: u8, top_y: u8) = "gbc_parallax"

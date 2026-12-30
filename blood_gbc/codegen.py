@@ -50,6 +50,7 @@ ABI = {
     "gbc_on_gba": "i8 ()",
     "gbc_seed": "void (i16)",
     "gbc_random_word": "i16 ()",
+    "gbc_random_state": "i16 ()",
     "gbc_parallax": "void (i8, i8, i8, i8, i8)",
     "gbc_scroll": "void (i8, i8)",
     "gbc_bg_color": "void (i8, i16)",
@@ -623,7 +624,7 @@ def emit_program(module, functions, layout, banked) -> str:
     for data, label in asm.clips.items():
         asm.lines.extend(stream.assemble_packets(label, sound.packets(data), banked))
     runtime = Path(__file__).with_name("runtime.asm").read_text()
-    for service in ("frames", "divider", "on_gba", "seed", "random_word"):
+    for service in ("frames", "divider", "on_gba", "seed", "random_word", "random_state"):
         if "gbc_" + service in asm.console_services:
             runtime = f"DEF USE_{service.upper()} EQU 1\n" + runtime
     if asm.double_speed:

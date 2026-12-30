@@ -110,7 +110,10 @@ def import_project(
                 )
             if project.shots:
                 (stage / "projectiles.blood").write_text(projectile_module())
-            (stage / "main.blood").write_text(main_module(project))
+            main, checkpoints = main_module(project, rooms)
+            (stage / "main.blood").write_text(main)
+            if checkpoints:
+                (stage / "checkpoints.blood").write_text(checkpoints)
             if project.native:
                 where = "native engine"
                 (stage / "native_bridge.blood").write_text(project.native.module(project))
@@ -135,6 +138,7 @@ def import_project(
             "variables": project.variables,
             "script_arguments": project.script_words,
             "arrays": project.arrays,
+            **({"saves": project.save_layout} if project.saves else {}),
             "music": tracks,
             "sounds": sounds,
             "plugins": project.plugins.inventory,

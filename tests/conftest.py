@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from functools import cache
+from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -24,8 +25,15 @@ def rom(tmp_path_factory):
 
 
 @contextmanager
-def pyboy(path, frames=160):
-    emu = PyBoy(str(path), window="null", sound_emulated=False, log_level="ERROR", randomize=True)
+def pyboy(path, frames=160, *, battery=None):
+    emu = PyBoy(
+        str(path) if battery is None else BytesIO(path.read_bytes()),
+        ram_file=None if battery is None else BytesIO(battery.getvalue()),
+        window="null",
+        sound_emulated=False,
+        log_level="ERROR",
+        randomize=True,
+    )
     try:
         emu.set_emulation_speed(0)
         emu.tick(frames, True, False)
@@ -35,7 +43,10 @@ def pyboy(path, frames=160):
         )
         yield emu
     finally:
-        emu.stop(save=False)
+        if battery is None:
+            emu.stop(save=False)
+        else:
+            emu.stop(ram_file=battery)
 
 
 def submit(emu, mode, data, limit=30):
@@ -60,10 +71,12 @@ def core_path(request):
     return path
 
 
-def run_controller(cart, play, core=None):
+def run_controller(cart, play, core=None, *, save=None):
     """Run a joypad-only route and expose the generated controller's debug bytes."""
     if core is not None:
         with Libretro(core, cart) as other:
+            if save is not None:
+                other.save_ram[:] = save
             other.advance(220)
             ram = other.regions[0xC000]
 
@@ -73,8 +86,9 @@ def run_controller(cart, play, core=None):
                 return ram[0x100:0x113]
 
             play(advance)
-        return
-    with pyboy(cart, frames=220) as e:
+            return bytes(other.save_ram) if save is not None else None
+    battery = None if save is None else BytesIO(save)
+    with pyboy(cart, frames=220, battery=battery) as e:
         held = set()
 
         def press(n, *keys):
@@ -89,3 +103,4 @@ def run_controller(cart, play, core=None):
             return e.memory[DEBUG : DEBUG + 19]
 
         play(press)
+    return battery.getvalue() if battery is not None else None

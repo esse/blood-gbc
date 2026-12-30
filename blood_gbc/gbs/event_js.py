@@ -242,6 +242,9 @@ SIMPLE = {
     "variableEvaluateExpression": ("VARIABLE_MATH_EVALUATE", "variable expression"),
     "variableDataTableLookup": ("DATA_TABLE", "indexVariable data"),
     "seedRng": ("RNG_SEED", ""),
+    "dataLoad": ("LOAD_DATA", "saveSlot"),
+    "dataClear": ("CLEAR_DATA", "saveSlot"),
+    "dataPeek": ("PEEK_DATA", "saveSlot variableSource variableDest"),
     "variableSetToRandom": ("VARIABLE_MATH", "vectorX minValue range"),
     "variableSetToValue": ("SET_VALUE", "variable value"),
     "variableSetToScriptValue": ("SET_VALUE", "variable value"),
@@ -583,6 +586,11 @@ class Expansion:
             self.emit("IF", paths(1), condition=arg(0))
         elif name == "ifExpression":
             self.emit("IF_EXPRESSION", paths(1), expression=arg(0))
+        elif name == "ifDataSaved":
+            self.emit("IF_SAVED_DATA", paths(1), saveSlot=arg(0, 0))
+        elif name == "dataSave":
+            branches = {"true": self.path(arg(1, [])), "load": self.path(arg(2, []))}
+            self.emit("SAVE_DATA", branches, saveSlot=arg(0, 0))
         elif name == "rateLimitConstValue":
             units = arg(1, "time")
             key = "frames" if units == "frames" else "time"

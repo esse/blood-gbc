@@ -116,7 +116,8 @@ def prepare(room):
             body.append("if !g.faded { palette(mut g, 0) }")
             room.functions.append(function(name, "mut g: game.World", body))
     body = [f"gbc.Console.palette_step({data}, level, g.fade_black)"]
-    room.functions.append(function("palette", "mut g: game.World, level: u8", body))
+    room.project.palette_rooms.add(room.index)
+    room.functions.append(function("palette", "mut g: game.World, level: u8", body, public=True))
     room.functions.append(FADE)
     room.bodies["setup"].extend(
         [

@@ -35,7 +35,7 @@ Keep the hot loop small. The CPU starts at normal speed. Call `double_speed()` w
 
 `frames()` counts presentations modulo 65,536. `divider()` reads the hardware divider and `on_gba()` reports the Advance boot flag on Color cartridges.
 
-`seed(value)` sets the state for `random_word()`, a 16-bit xorshift generator for gameplay. The default seed is 1 and zero selects that default. The sequence repeats after 65,535 draws. Reuse a seed to replay a game. For a varying seed after the title screen, combine `frames()` with `divider()`.
+`seed(value)` sets the state for `random_word()`, a 16-bit xorshift generator for gameplay. The default seed is 1 and zero selects that default. The sequence repeats after 65,535 draws. Reuse a seed to replay a game. Save `random_state()` and pass it to `seed` to resume the sequence. For a varying seed after the title screen, combine `frames()` with `divider()`.
 
 ## Background and sprites
 

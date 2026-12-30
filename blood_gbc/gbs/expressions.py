@@ -184,6 +184,7 @@ def data_table(events, args):
 
 
 def random_value(events, args):
+    events.project.random = True
     low = number(args.get("minValue", 0), "random minimum", 32767, -32768)
     if "range" in args:
         length = number(args["range"], "random range", 32768, 1)
@@ -195,6 +196,7 @@ def random_value(events, args):
 
 
 def rate_limit(events, args, children, depth):
+    events.project.rate_limits = True
     units = args.get("units", "time")
     if units not in ("time", "frames"):
         raise CompileError(f"unknown rate limit units {units!r}")
@@ -212,8 +214,8 @@ def rate_limit(events, args, children, depth):
     timer = events.variable(args.get("variable"))
     body = events.block(children.get("true", []), depth + 1)
     return [
-        f"if gbc.Console.frames() - {timer}.to_u16() < 32768 {{",
-        f"    {timer} = (gbc.Console.frames() + {frames}).to_i16()",
+        f"if gbc.Console.frames() + g.frame_offset - {timer}.to_u16() < 32768 {{",
+        f"    {timer} = (gbc.Console.frames() + g.frame_offset + {frames}).to_i16()",
         *indent(body),
         "}",
     ]

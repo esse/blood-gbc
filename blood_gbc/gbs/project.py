@@ -226,6 +226,12 @@ class Project:
     shooter_walls: bool = False
     reset_variables: bool = False
     script_math: bool = False
+    random: bool = False
+    rate_limits: bool = False
+    saves: bool = False
+    save_handlers: list[str] = field(default_factory=list)
+    save_layout: dict = field(default_factory=dict)
+    palette_rooms: set[int] = field(default_factory=set)
     native: Engine | None = None
 
     @property

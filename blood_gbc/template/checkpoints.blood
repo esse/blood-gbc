@@ -1,0 +1,108 @@
+// Each 8 KiB SRAM bank holds two records. An address points just past its
+// twelve-byte header. Zero means no compatible record passed validation.
+namespace game
+
+const SAVE_SIZE: u16 = RECORD_BYTES
+const SAVE_ID_LOW: u16 = SCHEMA_LOW
+const SAVE_ID_HIGH: u16 = SCHEMA_HIGH
+
+@overflow(wrap)
+fn read_word(at: u16) -> u16 needs { gbc.Console } {
+    let lo = gbc.Console.save_read(at).to_u16()
+    lo | (gbc.Console.save_read(at + 1).to_u16() << 8)
+}
+
+@overflow(wrap)
+fn write_word(at: u16, value: u16) needs { gbc.Console } {
+    gbc.Console.save_write(at, value.to_u8())
+    gbc.Console.save_write(at + 1, (value >> 8).to_u8())
+}
+
+@overflow(wrap)
+fn valid_record(base: u16) -> bool needs { gbc.Console } {
+    if gbc.Console.save_read(base) != 0xbc || gbc.Console.save_read(base + 3) != 1 { return false }
+    if read_word(base + 4) != SAVE_ID_LOW || read_word(base + 6) != SAVE_ID_HIGH { return false }
+    if read_word(base + 10) != SAVE_SIZE { return false }
+    if gbc.Console.save_read(base + 12) >= RESUME_COUNT { return false }
+    if gbc.Console.save_read(base + 13) >= SCENE_COUNT { return false }
+    read_word(base + 1) == gbc.Console.save_crc16(base + 3, SAVE_SIZE - 3)
+}
+
+@overflow(wrap)
+pub fn saved_record(slot: u8) -> u16 needs { gbc.Console } {
+    if slot > 2 { return 0 }
+    let first = slot.to_u16() << 13
+    let second = first + 4096
+    let a = valid_record(first)
+    let b = valid_record(second)
+    if a && b {
+        let age = read_word(second + 8) - read_word(first + 8)
+        if age != 0 && age < 32768 { return second + 12 }
+    }
+    if a { return first + 12 }
+    if b { return second + 12 }
+    0
+}
+
+@overflow(wrap)
+pub fn save_game(mut g: World, slot: u8, resume: u8) needs { gbc.Console } {
+    if slot > 2 { return }
+    let previous = saved_record(slot)
+    let base = slot.to_u16() << 13
+    if previous == base + 12 { base += 4096 }
+    let sequence = if previous == 0 { 0u16 } else { read_word(previous - 4) + 1 }
+    // Invalidate only the older copy. Write the commit marker last.
+    gbc.Console.save_write(base, 0)
+    gbc.Console.save_write(base + 3, 1)
+    write_word(base + 4, SAVE_ID_LOW)
+    write_word(base + 6, SAVE_ID_HIGH)
+    write_word(base + 8, sequence)
+    write_word(base + 10, SAVE_SIZE)
+    gbc.Console.save_write(base + 12, resume)
+    gbc.Console.save_write(base + 13, g.scene)
+    // SAVE_RANDOM
+    store_world(mut g, base + 12)
+    write_word(base + 1, gbc.Console.save_crc16(base + 3, SAVE_SIZE - 3))
+    gbc.Console.save_write(base, 0xbc)
+}
+
+@overflow(wrap)
+pub fn clear_game(slot: u8) needs { gbc.Console } {
+    if slot > 2 { return }
+    let base = slot.to_u16() << 13
+    gbc.Console.save_write(base, 0)
+    gbc.Console.save_write(base + 4096, 0)
+}
+
+@overflow(wrap)
+pub fn peek_game(slot: u8, offset: u16) -> i16 needs { gbc.Console } {
+    let record = saved_record(slot)
+    if record == 0 || offset > SAVE_SIZE - 14 { return 0 }
+    read_word(record + offset).to_i16()
+}
+
+@overflow(wrap)
+pub fn load_game(mut g: World, slot: u8) needs { gbc.Console } {
+    let record = saved_record(slot)
+    if record == 0 { return }
+    g.resume_record = record
+    g.scene = gbc.Console.save_read(record + 1)
+    g.next = true
+}
+
+// Setup has uploaded this room's tiles with the display off. Recover the
+// saved camera and bindings without replaying scene and actor start scripts.
+@overflow(wrap)
+fn resume_game(mut g: World) needs { gbc.Console } {
+    let record = g.resume_record
+    g.resume_record = 0
+    let handler = gbc.Console.save_read(record)
+    // RESTORE_RANDOM
+    restore_world(mut g, record)
+    // RESTORE_PALETTES
+    let width = if g.width - g.camera_x > 20 { 21u8 } else { 20u8 }
+    let height = if g.height - g.camera_y > 18 { 19u8 } else { 18u8 }
+    paint(g.scene, g.camera_x, g.camera_y, width, height)
+    idle(mut g)
+    // RESTORE_HANDLERS
+}

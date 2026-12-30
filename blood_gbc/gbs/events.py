@@ -11,6 +11,7 @@ from . import (
     actors,
     animations,
     camera,
+    checkpoints,
     expressions,
     fades,
     history,
@@ -271,6 +272,8 @@ class Events:
                     return f"(0i16 - {a})"
                 if kind == "bNOT":
                     return f"({a} ^ -1i16)"
+                if kind == "rnd":
+                    self.project.random = True
                 self.project.script_math = True
                 return f"game.expr_{kind}({a})"
             raise Unsupported(f"script expression {kind!r}")
@@ -281,6 +284,8 @@ class Events:
             return f"{self.expr(args.get('condition'))} != 0"
         if command == "EVENT_IF_EXPRESSION":
             return f"{self.expr(expressions.parse(args.get('expression', '0')))} != 0"
+        if command == "EVENT_IF_SAVED_DATA":
+            return f"game.saved_record({checkpoints.slot(self.project, args)}) != 0"
         if command == "EVENT_IF_INPUT":
             return f"gbc.Console.buttons() & ({buttons(args)}) != 0"
         if command == "EVENT_IF_VALUE_IN_ARRAY":
@@ -570,7 +575,9 @@ class Events:
                 )
         return [*prefix, f"while {condition} {{", *indent(body), "}"]
 
-    def command(self, cmd, args, children, depth):
+    def command(self, cmd, args, children, depth, continuations):
+        if cmd in checkpoints.COMMANDS:
+            return checkpoints.command(self, cmd, args, children, depth, continuations)
         if cmd == "EVENT_NATIVE_CALL":
             if not self.project.native:
                 raise Unsupported("native event requires --native and an engine source")
@@ -580,7 +587,7 @@ class Events:
         if cmd in ("EVENT_END", "EVENT_STOP"):
             return ["return"]
         if cmd == "EVENT_GROUP":
-            return self.block(children.get("true", []), depth + 1)
+            return self.block(children.get("true", []), depth + 1, continuations)
         if cmd in ("EVENT_LOOP", "EVENT_LOOP_FOR", "EVENT_LOOP_WHILE"):
             return self.loop(cmd, args, children, depth)
         if cmd == "EVENT_TEXT":
@@ -654,10 +661,12 @@ class Events:
         if cmd == "EVENT_RATE_LIMIT":
             return expressions.rate_limit(self, args, children, depth)
         if cmd == "EVENT_RNG_SEED":
+            self.project.random = True
             return [
                 "gbc.Console.seed(gbc.Console.frames() ^ (gbc.Console.divider().to_u16() << 8))"
             ]
         if cmd == "EVENT_ARRAY_SHUFFLE":
+            self.project.random = True
             name, length = self.array(args.get("array"))
             if length < 2:
                 return []
@@ -724,11 +733,11 @@ class Events:
             return [f"game.pause(mut g, {round(count * (1 if frames else 60))})"]
         if cmd.startswith("EVENT_IF"):
             test = self.condition(cmd, args)
-            yes = self.block(children.get("true", []), depth + 1)
+            yes = self.block(children.get("true", []), depth + 1, continuations)
             no = (
                 []
                 if args.get("__disableElse")
-                else self.block(children.get("false", []), depth + 1)
+                else self.block(children.get("false", []), depth + 1, continuations)
             )
             lines = [f"if {test} {{", *["    " + line for line in yes]]
             if no:
@@ -741,11 +750,14 @@ class Events:
             for i in range(count):
                 value = self.expr(args.get(f"value{i}", i + 1))
                 lines.append(("} else " if i else "") + f"if {var} == {value} {{")
-                branch = self.block(children.get(f"true{i}", []), depth + 1)
+                branch = self.block(children.get(f"true{i}", []), depth + 1, continuations)
                 lines.extend("    " + line for line in branch)
             if not args.get("__disableElse") and children.get("false"):
                 lines.append("} else {")
-                lines.extend("    " + line for line in self.block(children["false"], depth + 1))
+                lines.extend(
+                    "    " + line
+                    for line in self.block(children["false"], depth + 1, continuations)
+                )
             return [*lines, "}"]
         if cmd in ("EVENT_SET_FLAGS", "EVENT_ADD_FLAGS", "EVENT_CLEAR_FLAGS"):
             var = self.variable(args.get("variable"))
@@ -816,10 +828,11 @@ class Events:
             return scripts.invoke(self, key, args, depth)
         raise Unsupported(cmd)
 
-    def block(self, events, depth=0):
+    def block(self, events, depth=0, continuations=None):
         if depth > 24:
             raise CompileError("event nesting exceeds 24 levels")
         body = []
+        marks = []
         for event in objects(events, "script"):
             cmd = event.get("command")
             args, children = event.get("args", {}), event.get("children", {})
@@ -834,17 +847,23 @@ class Events:
             self.count += 1
             if self.count > 16384:
                 raise CompileError("expanded event count exceeds 16,384 in one scene")
+            resumes = []
             try:
                 plugin = self.project.plugins.events.get(cmd)
                 if plugin is not None and not isinstance(event, Builtin):
-                    body.extend(self.block(plugin.expand(args, children, self.context), depth + 1))
+                    body.extend(
+                        self.block(plugin.expand(args, children, self.context), depth + 1, resumes)
+                    )
                 else:
-                    body.extend(self.command(cmd, args, children, depth))
+                    body.extend(self.command(cmd, args, children, depth, resumes))
+                if resumes:
+                    marks.append((len(body), resumes))
             except (Unsupported, PluginError) as exc:
                 self.skipped += 1
                 self.warn(f"skipped {cmd} ({exc})" if str(exc) != cmd else f"skipped {cmd}")
             if body and body[-1] == "return":
                 break
+        checkpoints.finish(self, marks, body, continuations)
         return body
 
     def script(self, obj, key="script"):

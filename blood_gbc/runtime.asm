@@ -26,7 +26,7 @@ ENDC
 IF DEF(BANKED)
 wBank: ds 2
 ENDC
-IF DEF(USE_SEED) || DEF(USE_RANDOM_WORD)
+IF DEF(USE_SEED) || DEF(USE_RANDOM_WORD) || DEF(USE_RANDOM_STATE)
 wRandom: ds 2
 ENDC
 IF DEF(USE_ON_GBA)
@@ -434,6 +434,13 @@ gbc_seed:
     ld [wRandom], a
     ld a, [wArgs + 1]
     ld [wRandom + 1], a
+    ret
+ENDC
+IF DEF(USE_RANDOM_STATE)
+gbc_random_state:
+    ld a, [wRandom + 1]
+    ld b, a
+    ld a, [wRandom]
     ret
 ENDC
 IF DEF(USE_RANDOM_WORD)
