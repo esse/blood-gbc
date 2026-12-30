@@ -59,7 +59,7 @@
           Object.defineProperty(ns, key, { enumerable: true, get: () => value[key] });
         }
         if (!own(ns, "default")) ns.default = value;
-        record.namespace = ns;
+        record.namespace = Object.freeze(ns);
       }
       return record.namespace;
     }
@@ -77,7 +77,7 @@
       if (cache.has(name)) return cache.get(name);
       const item = files[name];
       const folder = name.split("/").slice(0, -1).join("/");
-      const module = { exports: {} };
+      const module = { exports: item.esm ? Object.create(null) : {} };
       const record = { module, esm: item.esm };
       cache.set(name, record);
 
@@ -88,6 +88,7 @@
       }
       const require = p => ready(p).module.exports;
       require.namespace = p => namespace(ready(p));
+      require.dependency = index => require.namespace(item.dependencies[index]);
       require.import = async p => {
         const dep = requireFile(folder, p);
         await dep.pending;
@@ -95,11 +96,42 @@
       };
       require.meta = Object.freeze({ url: "plugin://events/" + name.split("/").map(encodeURIComponent).join("/") });
       require.export = (key, get) => Object.defineProperty(module.exports, key, { get, enumerable: true });
-      require.exportAll = ns => {
-        for (const key of Object.keys(ns)) {
-          if (key !== "default" && !own(module.exports, key)) require.export(key, () => ns[key]);
+      function binding(ns, key, path) {
+        function check() {
+          if (!own(ns, key)) throw ReferenceError("missing export " + key + " from " + path);
+        }
+        // A cycle can link a function before its source finishes evaluating.
+        if (Object.isFrozen(ns)) check();
+        return () => { check(); return ns[key]; };
+      }
+      require.reexport = (as, ns, key) => require.export(as, binding(ns, key, name));
+      require.exportAll = (...sources) => {
+        // Explicit exports win. Omit ambiguous names from different namespaces.
+        const found = new Map();
+        for (const ns of new Set(sources)) {
+          for (const key of Object.keys(ns)) {
+            if (key !== "default" && !own(module.exports, key))
+              found.set(key, found.has(key) ? null : ns);
+          }
+        }
+        for (const [key, ns] of found) {
+          if (ns) require.export(key, () => ns[key]);
         }
       };
+      function link(code) {
+        const scope = Object.create(null);
+        for (const [local, [index, key]] of Object.entries(item.bindings)) {
+          const ns = require.dependency(index);
+          const get = key === null ? () => ns : binding(ns, key, item.dependencies[index]);
+          Object.defineProperty(scope, local, { get });
+        }
+        // A non-strict factory captures only the read-only import accessors.
+        // The module itself runs in strict mode. QuickJS resolves shadowing,
+        // destructuring, nested closures and references across awaits.
+        const make = Function("with (this) { return " + (item.async ? "async " : "")
+          + "function(module, exports, require) {\n" + code + "\n}; }");
+        return make.call(Object.freeze(scope));
+      }
       function evaluate() {
         if (name.endsWith(".json")) {
           module.exports = parse(item.text);
@@ -108,9 +140,13 @@
         if (!/\.[cm]?js$/.test(name)) throw Error("expected a JavaScript or JSON module");
         const Factory = item.async ? AsyncFunction : Function;
         const code = (item.esm ? '"use strict";\n' : "") + (item.module ?? item.text);
-        const fn = new Factory("module", "exports", "require", code);
+        const fn = item.bindings ? link(code) : new Factory("module", "exports", "require", code);
         const result = fn.call(item.esm ? undefined : module.exports, module, module.exports, require);
         if (item.async) return result;
+      }
+      function finish() {
+        if (item.esm) Object.freeze(module.exports);
+        record.pending = undefined;
       }
       // A synchronous CommonJS require must stay synchronous. Only pause the
       // loader for a module graph that actually contains top-level await.
@@ -121,7 +157,8 @@
           pending = pending ? pending.then(preload) : preload();
         }
         pending = pending ? pending.then(evaluate) : evaluate();
-        if (pending) record.pending = pending.then(() => { record.pending = undefined; });
+        if (pending) record.pending = pending.then(finish);
+        else finish();
       } catch (error) {
         cache.delete(name);
         throw error;

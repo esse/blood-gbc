@@ -205,13 +205,16 @@ def test_async_module_graph_and_dynamic_import_in_cartridge(tmp_path):
         """
         const sum = tools.base + tools.bonus;
         import { tools } from "./barrel";
+        import { times as count, increment } from "./lib";
         export const id = "EVENT_AWARD";
         export async function compile(input, h) {
           const mod = await import("./lib/" + "values.mjs");
           if (mod.origin !== "plugin://events/lib/values.mjs") throw Error("wrong url");
           if (mod !== await import("./lib/../lib/values")) throw Error("module reloaded");
-          tools.increment();
-          h.variableAdd("0", sum + tools.times);
+          increment();
+          await Promise.resolve();
+          if (count !== tools.times) throw Error("stale named import");
+          h.variableAdd("0", sum + count);
         }
         """,
     )
@@ -233,6 +236,134 @@ def test_async_module_graph_and_dynamic_import_in_cartridge(tmp_path):
         assert press(5)[5] == 9 + 10 + 3
 
     run_controller(rom, verify)
+
+
+def test_live_imports_keep_identity_scope_and_unbound_calls(tmp_path):
+    write(
+        tmp_path / "counter.js",
+        """
+        export let value = 0;
+        export { value as default, value as "total count" };
+        export function increment() {
+          if (this !== undefined) throw Error("unexpected receiver");
+          ++value;
+        }
+        """,
+    )
+    write(
+        tmp_path / "barrel.mjs",
+        """
+        import { value as count } from "./counter";
+        export { count };
+        export { "total count" as total } from "./counter";
+        """,
+    )
+    entry = write(
+        tmp_path / "eventCounter.mjs",
+        """
+        import current, { increment as inc, "total count" as tally } from "./counter";
+        import { count, total } from "./barrel";
+        import * as ns from "./counter";
+        export const id = "EVENT_COUNTER";
+        function snapshot() { return { current, count, tally, total }; }
+        export function compile(input, h) {
+          if (inc !== ns.increment) throw Error("different functions");
+          if ([99].map(count => count)[0] !== 99) throw Error("argument scope");
+          { const count = 21; if (count !== 21) throw Error("block scope"); }
+          const before = current;
+          (inc)();
+          inc?.();
+          inc`tag`;
+          if (!Object.values(snapshot()).every(n => n === input.goal && n === before + 3))
+            throw Error("stale import");
+          h.variableInc("0");
+        }
+        """,
+    )
+    with JavaScript() as runtime:
+        handler = runtime.read_event(entry)
+        for goal in (3, 6):
+            assert handler.expand({"goal": goal}, {})[0]["command"] == "EVENT_INC_VALUE"
+
+
+def test_deferred_access_in_circular_module_graph(tmp_path):
+    write(
+        tmp_path / "a.mjs",
+        """
+        import { double } from "./b";
+        export let count = 0;
+        export function advance() { ++count; return double(); }
+        """,
+    )
+    write(
+        tmp_path / "b.mjs",
+        """
+        import { count } from "./a";
+        export function double() { return count * 2; }
+        """,
+    )
+    entry = write(
+        tmp_path / "eventLoop.mjs",
+        """
+        import { advance } from "./a";
+        export const id = "EVENT_COUNTER";
+        export function compile(input, h) {
+          if (advance() !== 2 || advance() !== 4) throw Error("broken cycle");
+          h.variableDec("0");
+        }
+        """,
+    )
+    with JavaScript() as runtime:
+        assert runtime.read_event(entry).expand({}, {})[0]["command"] == "EVENT_DEC_VALUE"
+
+
+def test_star_exports_defer_to_explicit_and_unambiguous_names(tmp_path):
+    write(tmp_path / "left.js", "export const score = 2, level = 1, same = 4;")
+    write(tmp_path / "right.js", "export const score = 5, bonus = 3, same = 6;")
+    write(
+        tmp_path / "all.mjs",
+        """
+        export * from "./left";
+        export * from "./right";
+        export { score } from "./right";
+        export * from "./left.js";
+        """,
+    )
+    entry = write(
+        tmp_path / "eventResult.mjs",
+        """
+        import * as all from "./all";
+        export const id = "EVENT_RESULT";
+        export function compile(input, h) {
+          if (all.score !== 5 || all.level !== 1 || all.bonus !== 3 || "same" in all)
+            throw Error("wrong exports");
+          h.variableInc("0");
+        }
+        """,
+    )
+    with JavaScript() as runtime:
+        assert runtime.read_event(entry).expand({}, {})[0]["command"] == "EVENT_INC_VALUE"
+
+
+@pytest.mark.parametrize(
+    ("statement", "error"),
+    [
+        ('import { missing } from "./values";', "missing export missing"),
+        ('import { value } from "./values"; value++;', "getter|read.only|setter"),
+        ('import * as ns from "./values"; ns.value = 7;', "getter|read.only|setter"),
+        ('import { value, value } from "./values";', "duplicate JavaScript import"),
+        ('import { value } from "./values"; const value = 2;', "redeclaration"),
+        ('export { missing } from "./values";', "missing export missing"),
+    ],
+)
+def test_read_only_and_missing_imports(tmp_path, statement, error):
+    write(tmp_path / "values.js", "export let value = 0;")
+    entry = write(
+        tmp_path / "eventInvalid.mjs",
+        statement + 'export default { id: "EVENT_INVALID", compile() {} };',
+    )
+    with JavaScript() as runtime, pytest.raises(PluginError, match=error):
+        runtime.read_event(entry)
 
 
 @pytest.mark.parametrize(

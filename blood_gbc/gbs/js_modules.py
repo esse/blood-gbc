@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 
 from tree_sitter import Parser
 
@@ -18,7 +19,46 @@ FUNCTIONS = {
 }
 
 
-def operators(parser, data, root):
+def module_name(node):
+    return string(node) if node.type == "string" else text(node)
+
+
+def imports(root):
+    """Local name -> (module, exported name). None denotes the whole namespace."""
+    names = {}
+    for node in children(root):
+        if node.type != "import_statement":
+            continue
+        path = string(field(node, "source"))
+        clause = next((child for child in children(node) if child.type == "import_clause"), None)
+        for item in children(clause) if clause else ():
+            if item.type == "identifier":
+                specs = [(text(item), "default")]
+            elif item.type == "namespace_import":
+                specs = [(text(children(item)[0]), None)]
+            elif item.type == "named_imports":
+                specs = []
+                for spec in children(item):
+                    name = field(spec, "name")
+                    local = spec.child_by_field_name("alias") or name
+                    specs.append((text(local), module_name(name)))
+            else:
+                raise PluginError("unsupported event module import")
+            for local, key in specs:
+                if local in names:
+                    raise PluginError(f"duplicate JavaScript import {local}")
+                names[local] = (path, key)
+    return names
+
+
+def called_directly(node):
+    parent = node.parent
+    while parent.type == "parenthesized_expression":
+        node, parent = parent, parent.parent
+    return parent.type == "call_expression" and parent.child_by_field_name("function") == node
+
+
+def operators(parser, data, root, names):
     """Route dynamic imports through the in-memory loader, including inside functions."""
     stack = [(root, True)]
     parts = []
@@ -32,6 +72,10 @@ def operators(parser, data, root):
             replacement = b"require.meta"
         elif node.type == "hash_bang_line":
             replacement = b""
+        elif names and node.type == "identifier" and text(node) in names and called_directly(node):
+            # Drop the receiver of the loader's accessor environment. A bare
+            # call to an imported function has undefined `this` in ES modules.
+            replacement = b"(0," + node.text + b")"
         else:
             if top and (
                 node.type == "await_expression"
@@ -67,39 +111,44 @@ def bindings(pattern):
             raise PluginError("expected a named event module export")
 
 
+def declared_names(node):
+    if node.type in ("lexical_declaration", "variable_declaration"):
+        for entry in children(node):
+            yield from bindings(field(entry, "name"))
+    elif node.type in (
+        "function_declaration",
+        "generator_function_declaration",
+        "class_declaration",
+    ):
+        yield text(field(node, "name"))
+
+
 def transform(source: str) -> dict:
     """Lower module syntax only. QuickJS evaluates the actual JavaScript."""
     data = source.encode()
     parser = Parser(LANGUAGE)
     root = parser.parse(data).root_node
-    data, root, asynchronous = operators(parser, data, root)
-    pieces, imports, exports, dependencies = [], [], [], []
+    names = imports(root)
+    data, root, asynchronous = operators(parser, data, root, names)
+    pieces, exports, dependencies, stars = [], [], [], []
     start = 0
-    for i, node in enumerate(children(root)):
+    for node in children(root):
+        if names:
+            declaration = node.child_by_field_name("declaration") or node
+            for name in declared_names(declaration):
+                if name in names:
+                    raise PluginError(f"redeclaration of JavaScript import {name}")
         if node.type not in ("import_statement", "export_statement"):
             continue
         pieces.append(data[start : node.start_byte].decode())
         start = node.end_byte
         path = node.child_by_field_name("source")
-        module = f"__bloodImport{i}"
+        module = f"require.dependency({len(dependencies)})"
         if path:
             dependencies.append(string(path))
-            imports.append(f"const {module} = require.namespace({text(path)});")
         if node.type == "import_statement":
-            clause = next((c for c in children(node) if c.type == "import_clause"), None)
-            for entry in children(clause) if clause else ():
-                if entry.type == "identifier":
-                    imports.append(f"const {text(entry)} = {module}.default;")
-                elif entry.type == "namespace_import":
-                    imports.append(f"const {text(children(entry)[0])} = {module};")
-                elif entry.type == "named_imports":
-                    for spec in children(entry):
-                        name = field(spec, "name")
-                        local = spec.child_by_field_name("alias") or name
-                        imports.append(f"const {text(local)} = {module}.{text(name)};")
-                else:
-                    raise PluginError("unsupported event module import")
-        elif any(child.type == "default" for child in node.children):
+            continue
+        if any(child.type == "default" for child in node.children):
             item = node.child_by_field_name("value") or field(node, "declaration")
             if item.type in (
                 "function_declaration",
@@ -107,17 +156,13 @@ def transform(source: str) -> dict:
                 "class_declaration",
             ):
                 pieces.append(text(item))
-                exports.append("exports.default = " + text(field(item, "name")) + ";")
+                exports.append(f'require.export("default", () => {text(field(item, "name"))});')
             else:
                 pieces.append("exports.default = (" + text(item) + ");")
         elif decl := node.child_by_field_name("declaration"):
             pieces.append(text(decl) + ";")
-            names = [decl]
-            if decl.type in ("lexical_declaration", "variable_declaration"):
-                names = children(decl)
-            for entry in names:
-                for name in bindings(field(entry, "name")):
-                    exports.append(f'require.export("{name}", () => {name});')
+            for name in declared_names(decl):
+                exports.append(f'require.export("{name}", () => {name});')
         else:
             clause = next((c for c in children(node) if c.type == "export_clause"), None)
             if clause is None:
@@ -125,15 +170,20 @@ def transform(source: str) -> dict:
                     raise PluginError("invalid event module export")
                 namespace = next((c for c in children(node) if c.type == "namespace_export"), None)
                 if namespace:
-                    exports.append(f"exports.{text(children(namespace)[0])} = {module};")
+                    key = json.dumps(module_name(children(namespace)[0]))
+                    exports.append(f"require.export({key}, () => {module});")
                 else:
-                    exports.append(f"require.exportAll({module});")
+                    stars.append(module)
                 continue
             for spec in children(clause):
                 name = field(spec, "name")
                 local = spec.child_by_field_name("alias") or name
-                prefix = module + "." if path else ""
-                exports.append(f'require.export("{text(local)}", () => {prefix}{text(name)});')
+                key = json.dumps(module_name(local))
+                if path:
+                    source_key = json.dumps(module_name(name))
+                    exports.append(f"require.reexport({key}, {module}, {source_key});")
+                else:
+                    exports.append(f"require.export({key}, () => {text(name)});")
     result = {}
     if pieces or asynchronous:
         result["esm"] = True
@@ -141,8 +191,15 @@ def transform(source: str) -> dict:
             result["async"] = True
         if dependencies:
             result["dependencies"] = dependencies
+        if names:
+            # Share the dependency table with re-exports. A long specifier
+            # should occur only once in the worker message for a grouped import.
+            ids = {path: i for i, path in enumerate(dependencies)}
+            result["bindings"] = {local: (ids[path], key) for local, (path, key) in names.items()}
+        if stars:
+            exports.append(f"require.exportAll({', '.join(stars)});")
         pieces.append(data[start:].decode())
-        result["module"] = "\n".join([*imports, "".join(pieces), ";", *exports])
+        result["module"] = "\n".join(["".join(pieces), ";", *exports])
     elif data != source.encode():
         result["module"] = data.decode()
     return result

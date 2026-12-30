@@ -23,7 +23,7 @@ The importer loads each `event*.js`, `event*.cjs` or `event*.mjs` handler once i
 
 Use CommonJS `require()`, static ES imports or dynamic `import()` for relative JavaScript and JSON files inside the event directory. An ES module can use top-level `await`. For example, `const { default: scores } = await import("./scores.json")` loads a local JSON file. Dependencies are cached per handler. `import.meta.url` names a virtual location under `plugin://events/`. Handlers can return promises that settle through microtasks. Branch callbacks must finish synchronously.
 
-The loader translates ES declarations into local module bindings. Named imports capture the value at module initialization. For mutable exports, use a namespace import such as `import * as counter from "./counter.js"` and read `counter.value` when needed. Avoid circular imports and use `import()` when loading an asynchronous module from CommonJS.
+Named and namespace imports are read-only live bindings. For example, after `import { count, increment } from "./counter.js"`, a call to `increment()` can change the value you read from `count`. Re-exports preserve that behavior. Explicit exports take priority over `export *`. Access circular dependencies inside functions after the modules finish loading. Reading an export during cyclic initialization can fail. Use `import()` to load an asynchronous module from CommonJS.
 
 For example, save a JSON array of numbers in `events/rewards.json` next to this `events/eventRewards.js` module.
 
