@@ -165,6 +165,8 @@ SIMPLE = {
     "variableDec": ("DEC_VALUE", "variable"),
     "variableSetToValue": ("SET_VALUE", "variable value"),
     "variableSetToScriptValue": ("SET_VALUE", "variable value"),
+    "actorActivate": ("ACTOR_ACTIVATE", "actorId"),
+    "actorDeactivate": ("ACTOR_DEACTIVATE", "actorId"),
     "actorSetFrameToScriptValue": ("ACTOR_SET_FRAME", "actorId frame"),
     "actorMoveToScriptValues": (
         "ACTOR_MOVE_TO",
@@ -201,6 +203,7 @@ SIMPLE = {
 
 
 ACTIVE_ACTOR = {
+    "actorInvoke": ("INVOKE", ""),
     "actorSetDirection": ("SET_DIRECTION", "direction"),
     "actorSetPosition": ("SET_POSITION", "x y units"),
     "actorSetState": ("SET_STATE", "spriteStateId loopAnim"),
@@ -281,6 +284,33 @@ class Expansion:
                 "ACTOR_" + command,
                 actorId=self.actor,
                 **{k: arg(i) for i, k in enumerate(names.split())},
+            )
+        elif name == "ifActorAtPositionByScriptValues":
+            self.emit(
+                "IF_ACTOR_AT_POSITION", paths(3), actorId=arg(0), x=arg(1), y=arg(2), units=arg(5)
+            )
+        elif name == "ifActorDirectionScriptValue":
+            self.emit("IF_ACTOR_DIRECTION", paths(2), actorId=arg(0), direction=arg(1))
+        elif name == "ifActorRelativeToActor":
+            self.emit(
+                "IF_ACTOR_RELATIVE_TO_ACTOR",
+                paths(2),
+                actorId=self.actor,
+                operation=arg(0),
+                otherActorId=arg(1),
+            )
+        elif name == "ifActorDistanceScriptValueFromActor":
+            ops = {".EQ": "==", ".NE": "!=", ".GT": ">", ".LT": "<", ".GTE": ">=", ".LTE": "<="}
+            comparison = arg(2, ".LTE")
+            if not isinstance(comparison, str) or comparison not in ops:
+                raise PluginError("invalid actor distance comparison")
+            self.emit(
+                "IF_ACTOR_DISTANCE_FROM_ACTOR",
+                paths(4),
+                actorId=arg(0),
+                distance=arg(1),
+                operator=ops[comparison],
+                otherActorId=arg(3),
             )
         elif name == "ifScriptValue":
             self.emit("IF", paths(1), condition=arg(0))

@@ -10,6 +10,8 @@ from .engines import CONTROLLERS, pushes
 from .project import direction, number
 
 COMMANDS = {
+    "EVENT_ACTOR_ACTIVATE",
+    "EVENT_ACTOR_DEACTIVATE",
     "EVENT_ACTOR_HIDE",
     "EVENT_ACTOR_SHOW",
     "EVENT_ACTOR_SET_DIRECTION",
@@ -37,6 +39,8 @@ def fields(project, count):
     yield ("updating", f"[bool; {count}]", f"[true; {count}]")
     yield ("offset_x", "u8", 0)
     yield ("offset_y", "u8", 0)
+    if project.actor_masks:
+        yield ("actor_mask", f"[u8; {count}]", f"[0; {count}]")
     if project.travel:
         yield ("actor_count", "u8", 0)
         yield ("walker", "u8", 0)
@@ -94,12 +98,33 @@ def choices(args, key, allowed, default):
     return value
 
 
+def visibility(events, index, cmd):
+    # Hide and deactivate are independent on an NPC. Re-activating an
+    # intentionally hidden actor should not make it appear, or vice versa.
+    hide = cmd in ("EVENT_ACTOR_HIDE", "EVENT_ACTOR_DEACTIVATE")
+    if index is None:
+        return [f"g.player_visible = {str(not hide).lower()}", "game.idle(mut g)"]
+    events.project.actor_masks = True
+    events.masked_actors.add(index)
+    flag = 2 if cmd.endswith("ACTIVATE") else 1
+    change = f"|= {flag}" if hide else f"&= {255 ^ flag}"
+    return [
+        f"g.actor_mask[{index}] {change}",
+        f"g.visible[{index}] = g.actor_mask[{index}] == 0",
+        "game.idle(mut g)",
+    ]
+
+
 def event(events, cmd, args):
     index = events.actor_index(args.get("actorId"))
     actor = slot(index)
-    if cmd in ("EVENT_ACTOR_HIDE", "EVENT_ACTOR_SHOW"):
-        ref = "g.player_visible" if index is None else f"g.visible[{index}]"
-        return [f"{ref} = {'true' if cmd.endswith('SHOW') else 'false'}", "game.idle(mut g)"]
+    if cmd in (
+        "EVENT_ACTOR_HIDE",
+        "EVENT_ACTOR_SHOW",
+        "EVENT_ACTOR_ACTIVATE",
+        "EVENT_ACTOR_DEACTIVATE",
+    ):
+        return visibility(events, index, cmd)
     if cmd == "EVENT_ACTOR_SET_DIRECTION":
         value = args.get("direction", "down")
         if isinstance(value, str) or (isinstance(value, dict) and value.get("type") == "direction"):

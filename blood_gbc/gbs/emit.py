@@ -552,6 +552,8 @@ class Room:
             self.bodies["start"].append("scroll_events(mut g, 4096, 4096)")
         self.draw_sprites()
         self.collisions.emit()
+        for i in sorted(self.events.masked_actors):
+            self.bodies["setup"].append(f"g.actor_mask[{i}] = 0")
         self.project.updates |= bool(self.bodies["scene_update"])
         self.bodies["setup"].append("load_art()")
         self.functions.append(

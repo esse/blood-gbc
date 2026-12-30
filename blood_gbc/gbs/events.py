@@ -111,6 +111,10 @@ class Events:
         self.functions = []
         self.custom = []
         self.shots = {}
+        self.masked_actors = set()
+        self.compiled_scripts = {}
+        self.compiling = set()
+        self.distance_checks = False
         self.movers = set()
         self.walkers = set()
         self.owner = ""
@@ -251,6 +255,33 @@ class Events:
                 ref = actors.coordinate(self, i, axis, args.get("units", "tiles"))
                 tests.append(f"{ref} == {self.expr(args.get(axis, 0))}")
             return " && ".join(tests)
+        if command == "EVENT_IF_ACTOR_RELATIVE_TO_ACTOR":
+            a = self.actor_index(args.get("actorId", "player"))
+            b = self.actor_index(args.get("otherActorId"))
+            relation = args.get("operation", "up")
+            if relation not in actors.DIRECTIONS:
+                raise Unsupported(f"relative actor direction {relation!r}")
+            axis = int(relation in ("up", "down"))
+            op = "<" if relation in ("left", "up") else ">"
+            lhs, rhs = (actors.position(self.scene, index)[axis] for index in (a, b))
+            return f"{lhs} {op} {rhs}"
+        if command == "EVENT_IF_ACTOR_DISTANCE_FROM_ACTOR":
+            op = args.get("operator", "<=")
+            if op not in COMPARE.values():
+                raise Unsupported(f"distance comparison {op!r}")
+            a = self.actor_index(args.get("actorId", "player"))
+            b = self.actor_index(args.get("otherActorId"))
+            terms = []
+            for axis in ("x", "y"):
+                lhs, rhs = (actors.coordinate(self, index, axis, "tiles") for index in (a, b))
+                terms.append(f"square({lhs} - {rhs})")
+            if not self.distance_checks:
+                self.distance_checks = True
+                # A room may be 255 tiles wide. Compare widened squares
+                # directly so neither subtraction nor the sum can wrap.
+                self.functions.append("fn square(d: i16) -> i32 { d.to_i32() * d.to_i32() }")
+            radius = self.expr(args.get("distance", 0))
+            return f"{terms[0]} + {terms[1]} {op} square({radius})"
         if command in ("EVENT_IF_TRUE", "EVENT_IF_FALSE"):
             test = "!=" if command == "EVENT_IF_TRUE" else "=="
             return f"{self.variable(args.get('variable'))} {test} 0"
@@ -616,6 +647,11 @@ class Events:
             return self.animations.event(
                 self.actor_index(args.get("actorId")), cmd, args, self.expr
             )
+        if cmd == "EVENT_ACTOR_INVOKE":
+            target = self.actor_index(args.get("actorId"))
+            if target is None:
+                raise Unsupported("invoke requires an NPC interaction script")
+            return self.script(self.scene["actors"][target])
         if cmd in actors.COMMANDS:
             return actors.event(self, cmd, args)
         if cmd == "EVENT_CALL_CUSTOM_EVENT":
@@ -658,8 +694,27 @@ class Events:
     def script(self, obj, key="script"):
         if not obj.get(key, []):
             return []
-        self.owner = obj["id"]
+        token = (id(obj), key)
+        if token in self.compiled_scripts:
+            return self.compiled_scripts[token]
+        if token in self.compiling:
+            raise Unsupported(f"recursive actor invocation {obj['id']!r}")
+        if len(self.compiling) >= 24:
+            raise CompileError("actor invocation nesting exceeds 24 levels")
+        # Compilation can be requested by another actor or a reusable
+        # script. Resolve all self, locals and helper metadata on the callee.
+        caller = self.owner, self.context, self.custom
+        self.compiling.add(token)
+        self.owner, self.custom = obj["id"], []
+        try:
+            result = self.compile_script(obj, key)
+            self.compiled_scripts[token] = result
+            return result
+        finally:
+            self.compiling.remove(token)
+            self.owner, self.context, self.custom = caller
 
+    def compile_script(self, obj, key):
         # Expose only serializable identity, position and dimensions. Plugin
         # expressions cannot traverse the resource graph or its script lists.
         def metadata(item):
