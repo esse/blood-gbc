@@ -31,7 +31,7 @@ loop {
 | `gbc.UP` | 4 | `gbc.SELECT` | 64 |
 | `gbc.DOWN` | 8 | `gbc.START` | 128 |
 
-Keep the hot loop small. The CPU runs at normal speed and the game can miss a frame if processing takes longer than one refresh. Tile, map and palette writes take effect when the display controller permits access. They are **not** queued for `present()`. Use `screen_off()` before a large redraw and `present()` afterwards to avoid showing partial work.
+Keep the hot loop small. The CPU starts at normal speed. Call `double_speed()` with the screen off to switch once using the CGB [KEY1 register](https://gbdev.io/pandocs/CGB_Registers.html). This increases the CPU budget per display frame. An update that takes longer than one refresh can still drop a frame. Tile, map and palette writes take effect when the display controller permits access. They are **not** queued for `present()`. Use `screen_off()` before a large redraw and `present()` afterwards to avoid showing partial work.
 
 ## Background and sprites
 
@@ -48,6 +48,7 @@ The screen is 160×144 pixels, or 20×18 visible 8×8 tiles, over a 32×32 tile 
 | `lookup(index, data)` | Read a byte at a 16-bit index from a slice. Useful for ROM-resident collision maps. |
 | `window(top, attr, data)` | Put a full-width text window on the second map at tile row `top`. Supply exactly `20 * (18 - top)` tile IDs or an empty slice to hide it. Overlapping sprites are hidden while the window is open. |
 | `scroll(x, y)` | Set the viewport's pixel offset for the next presentation. Each axis wraps at 256 pixels. |
+| `parallax(first_y, top_x, second_y, middle_x, top_y)` | Stage up to two horizontal splits at increasing multiples of eight pixels in 8–136. The upper bands share `top_y` and use their respective X offsets. The final band uses `scroll`. Set `second_y` to zero for two bands, or both split lines to zero for normal scrolling. |
 | `sprite(id, x, y, tile, attr)` | Set one 8×8 sprite in the shadow table. IDs are 0–39. Coordinates are top-left pixels. The runtime applies the hardware offsets of 8 and 16. |
 | `hide(id)` | Hide one sprite on the next presentation. |
 | `metasprite(first, x, y, parts)` | Write consecutive sprites beginning at `first`. Each four-byte part is a relative X offset, relative Y offset, tile ID and attribute. Offsets use wrapping bytes. The last sprite must fit in slot 39. |
@@ -97,10 +98,19 @@ Inside the service block, call `game.art.load()`, then `gbc.Console.cell(9, 8, g
 
 ## Sound, saves and debugging
 
-For four-channel music, use [the tracker converter](music.md). The console also provides two short hardware sound effects.
+The [audio guide](music.md) includes a complete Blood program. The generated track and clip modules own their checked byte literals. Load a track once, then let interrupts advance it across game updates.
+
+* `music_play(stream, looping)` starts a track. The generated `play(1)` loops and `play(0)` plays once. `music_stop()` leaves the active effect running. `music_active()` returns a byte flag.
+* `music_channels(mask)` selects pulse 1, pulse 2, wave and noise with bits 0–3. `music_cues()` reads and clears a four-bit mask of tracker routine signals.
+* `effect(channel, value, frames, priority)` borrows pulse 1 with an 11-bit period or noise 4 with an NR43 byte, for 1–255 display frames. `sound_play(clip, priority)` starts a converted sound file. Priority is 0–2. An equal or higher priority effect takes over. The tracker continues and its latest register state is restored on release.
+
+For direct sound register control, two short cues are also available.
 
 * `pulse(period, length, volume)` starts a square-wave cue on channel 2. `period` is an 11-bit hardware value in 0–2047. Higher values produce higher pitches.
 * `noise(polynomial, length, volume)` starts channel 4 using the supplied NR43 byte. Both channels use a falling envelope. Length is 1–64 ticks at 256 Hz, volume is 0–15. `silence()` turns the sound hardware off.
+
+### Saves and diagnostics
+
 * With `--mbc5`, `save_write(offset, value)` and `save_read(offset)` access 32 KiB of SRAM. The offset is a `u16` in 0–32767. Save RAM may contain arbitrary data on first boot. The [counter](../examples/counter/main.blood) validates a marker, version and a complementary byte. An emulator must flush its save file for data to survive closing the process.
 * `write(index, value)` and `read(index)` access the 256-byte diagnostic page at `$C100`. The page is cleared on startup and has no effect on a battery save. The [test harness](../tests/conftest.py) uses it to exchange inputs and results with PyBoy.
 

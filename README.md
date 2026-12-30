@@ -2,11 +2,15 @@
 
 # Blood for Game Boy Color
 
-`blood-gbc` compiles [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) programs into **native Game Boy Color cartridges**. Write game logic in Blood, draw tiles and sprites, read the joypad, play sound effects and save to battery-backed RAM. The build produces a playable `.gbc`, self-contained RGBDS assembly, a linker map and debugger symbols.
+`blood-gbc` compiles [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) programs into **native Game Boy Color cartridges**. Write game logic in Blood, draw tiles and sprites, read the joypad, play four-channel tracker music, mix sound effects and save to battery-backed RAM. The build produces a playable `.gbc`, self-contained RGBDS assembly, a linker map and debugger symbols.
 
 This is an out-of-tree backend. Blood handles parsing, type checking and specialization. The backend lowers its checked LLVM IR to SM83 instructions and [RGBDS](https://rgbds.gbdev.io/) assembles and links the ROM. Start with a Blood package or [import a GB Studio project](docs/gb-studio.md) into editable Blood source.
 
 ## Play the samples
+
+<img src="docs/sky-relay/title.png" width="280" height="252" alt="Sky Relay. An air mail plane climbs over a mountain city."> <img src="docs/sky-relay/jump.png" width="280" height="252" alt="Jumping over cargo on the high gantry."> <img src="docs/sky-relay/pulse.png" width="280" height="252" alt="Lighting a radio beacon above the city at sunset.">
+
+[Sky Relay](samples/sky-relay/README.md) is a complete six-scene GB Studio project. Take a letter from the dispatcher, jump over the cargo, tune the radio chart, light three beacons and deliver the mail. The [local plugin](samples/sky-relay/plugins/Relay) supplies a script event, sprite art, a radio sound and the editable *Aerogram* tracker score. Press **Start** at the title screen.
 
 <img src="docs/wisp-lake.png" width="280" height="252" alt="Wisp Lake. A moth, lily pads and three lanterns surround a shrine."> <img src="docs/orbit-desk.png" width="280" height="252" alt="Orbit Desk. Three bodies orbit a bright sun."> <img src="docs/kite-harbor.png" width="280" height="252" alt="Kite Harbor. A path through a seaside village leads to a ferry.">
 
@@ -17,13 +21,14 @@ From the repository root, with Python 3.11.4+ (3.12 recommended), Make, Bison an
 ```sh
 make setup
 make -j3 examples
-.venv/bin/pyboy build/glow.gbc
+.venv/bin/pyboy build/sky-relay.gbc
 ```
 
 On Ubuntu 24.04 the build prerequisites are `python3-venv build-essential bison clang`. Setup uses `uv` if available, otherwise `venv` and pip. It downloads and verifies the pinned Blood and RGBDS 1.0.5 archives, builds the RGBDS tools under `.tools/` and installs the Python CLI and test dependencies under `.venv/`. The bootstrap has Blood downloads for Linux arm64, Linux x86-64 and Apple Silicon macOS. Linux arm64 is the tested host.
 
 | Command | Cartridge | What to look for |
 | --- | --- | --- |
+| `make sky-relay` | `build/sky-relay.gbc` | [Six controllers](docs/scene-engines.md), [plugin events](docs/plugins.md), projectiles, parallax and [music with effects](docs/music.md) |
 | `make hello` | `build/hello.gbc` | [Two lines of text](examples/hello/main.blood) using a custom color palette |
 | `make glow` | `build/glow.gbc` | Animated sprites, tiles in both VRAM banks, sound, collision and input |
 | `make counter` | `build/counter.gbc` | [MBC5 save example](examples/counter/main.blood). The number increments each time the emulator saves and reopens the cartridge. |
@@ -80,7 +85,20 @@ blood-gbc build my-harbor --mbc5 -o build/my-harbor.gbc
 pyboy build/my-harbor.gbc
 ```
 
-The [import guide](docs/gb-studio.md) covers GB Studio 3 embedded projects and 4 split resources. The importer supports top-down movement, scrolling maps, directional walls, sprites, actor interactions, triggers, dialogue, menus, variables and a subset of script events. Inspect `import.json` for the conversion report. Use `--strict` to stop on warnings. The [tracker converter](docs/music.md) supports UGE and four-channel MOD. Other scene engines and plugins still require manual work.
+The [import guide](docs/gb-studio.md) covers GB Studio 3 embedded projects and GB Studio 4 split resources. The [scene controllers](docs/scene-engines.md) support Top Down, Adventure, Platformer, Point and Click, Shoot ’Em Up and Logo. Review `import.json` for the selected engines, assets and warnings. Use `--strict` to stop on warnings.
+
+The importer reads [plugin asset packs and event modules](docs/plugins.md). It can translate a subset of JavaScript helpers without running plugin code. For a custom engine, supply a scene mapping and script hooks. Native engine patches and arbitrary GBVM still need a port.
+
+## Add music and sound
+
+This example adds Sky Relay’s original score and a radio effect to the Blood package created above.
+
+```sh
+blood-gbc music samples/sky-relay/plugins/Relay/music/aerogram.uge --namespace game.song -o my-game/song.blood --strict
+blood-gbc sound samples/sky-relay/plugins/Relay/sounds/radio.wav --namespace game.radio -o my-game/radio.blood --strict
+```
+
+Inside the console block, call `game.song.play(1)` once to loop the score and `game.radio.play(1)` to play the effect at medium priority. Call `gbc.Console.music_stop()` to stop just the score, or `gbc.Console.silence()` to stop both. The [audio guide](docs/music.md) describes UGE, four-channel MOD, WAV, VGM, VGZ and FX HAMMER support.
 
 ## Scope
 
@@ -118,4 +136,4 @@ On Ubuntu 24.04 with the shared library dependencies available, the cores can al
 make test-all
 ```
 
-The suite feeds operands to running cartridges, compares results with Python, NumPy and the host math library, checks allocator reuse and visible trap screens, and captures audio samples. It exercises nested calls across four switchable banks and exchanges a 32 KiB battery image between PyBoy and each libretro core. All three emulators solve Wisp Lake, run Orbit Desk and play through the imported ferry trip. Video tests compare every pixel at fixed input checkpoints on the native RGB555 grid. Physical cartridge behavior remains unverified.
+The suite feeds operands to running cartridges, compares results with Python, NumPy and the host math library, checks allocator reuse and visible trap screens, and captures audio samples. It exercises nested calls across four switchable banks and exchanges a 32 KiB battery image between PyBoy and each libretro core. All three emulators solve Wisp Lake, run Orbit Desk, take the ferry in Kite Harbor and complete the six-scene Sky Relay route. Tests check tracker pitch, stereo routing, sound priority, wave restoration and bank changes during playback. Video tests compare every pixel at fixed input checkpoints on the native RGB555 grid. Physical cartridge behavior remains unverified.

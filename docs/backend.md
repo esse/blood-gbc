@@ -6,7 +6,7 @@
 2. Blood emits checked, specialized LLVM IR using `wasm32-unknown-unknown` for its little-endian 32-bit data layout. No WebAssembly code is generated or executed. [The IR loader](../blood_gbc/ir.py) verifies and links the LLVM shards with llvmlite, identifies the application function called by the host wrapper and traverses reachable functions. Scalar replacement, constant propagation, instruction combining, control-flow simplification and switch lowering run before instruction selection.
 3. [The allocator](../blood_gbc/storage.py) partitions the call graph into strongly connected components. Independent callees can share WRAM. A call within a recursive component spills the caller to a guarded stack. Temporaries used only in one basic block can share slots after their final read. A phi node gets permanent storage. The [emitter](../blood_gbc/codegen.py) snapshots any incoming values that a parallel phi assignment would overwrite, including loop-carried swaps.
 4. [Integer lowering](../blood_gbc/integer.py) emits native byte operations and carry chains for wider values. It includes signed and unsigned comparisons, shifts, rotates, bit counts, saturation and overflow checks. It emits multi-precision multiplication and restoring division helpers only for the widths and signedness used. Checked arithmetic preserves Blood's trap paths. `@overflow(wrap)` follows the frontend's wrapping semantics.
-5. The generated assembly incorporates [startup and hardware services](../blood_gbc/runtime.asm), the font, reachable functions, data and optional [MBC5 support](../blood_gbc/mbc5.asm). Heap, string, recursive stack, floating-point, FMA and scene routines are included on demand. RGBASM assembles it, RGBLINK lays out the sections and RGBFIX writes the header. The driver validates the entry jump, boot logo, CGB flag, controller and size fields, header checksum and global checksum before publishing outputs.
+5. The generated assembly incorporates [startup and hardware services](../blood_gbc/runtime.asm), the font, reachable functions, data and optional [MBC5 support](../blood_gbc/mbc5.asm). Heap, string, recursive stack, floating-point, FMA, scene, audio and scanline routines are included on demand. RGBASM assembles it, RGBLINK lays out the sections and RGBFIX writes the header. The driver validates the entry jump, boot logo, CGB flag, controller and size fields, header checksum and global checksum before publishing outputs.
 
 ### Inspect an export
 
@@ -32,7 +32,7 @@ A console call packs arguments into `wArgs` in declaration order. The service ro
 * Fixed arrays, structs, tuples, option values, slices and generic specializations work when their reachable operations lower to the supported IR. Automatic promotion of [read-only byte arrays](../blood_gbc/constants.py) requires a complete entry-block initializer and non-escaping uses by read-only console calls. Other arrays may consume WRAM.
 * The maximum static call depth is 96 components for ROM-only and 32 for MBC5. Recursive programs check the CPU stack at each function entry. The heap and recursive frames also check one another's bounds. See [runtime behavior](runtime.md) for sizing and examples.
 * Variable-size LLVM stack allocations, indirect calls and dependencies on the host OS or task runtime are unsupported. Use a heap vector for variable-size storage.
-* The SDK uses a single display loop. Only the optional [music player](music.md) enables the VBlank interrupt. It has no preemptive tasks, garbage collector or OS. This backend is pinned to the current Blood export conventions.
+* The SDK uses a single display loop. Optional audio and scanline handlers run directly in assembly. They never call Blood. The runtime has no task scheduler, garbage collector or OS. This backend is pinned to the current Blood export conventions.
 
 | Address range | Use |
 | --- | --- |
@@ -41,12 +41,29 @@ A console call packs arguments into `wArgs` in declaration order. The service ro
 | `$8000–$9FFF` | Tile data and background map, with attributes in VRAM bank 1 |
 | `$A000–$BFFF` | 8 KiB window onto the four optional save banks |
 | `$C000–$C09F` | Shadow object attribute memory for 40 sprites |
-| `$C0A0–$C0FF` | Status, trap, presentation counter, scrolling, call buffer and bank state |
+| `$C0A0–$C0BF` | Status, trap, presentation counter, scrolling, call buffer, window and bank state |
+| `$C0C0–$C0D7` | Heap and stack bounds, allocator arguments and reserved space |
+| `$C0D8–$C0EF` | Optional effect lifetime, priority, borrowed voices and register shadow |
+| `$C0F0–$C0F9` | Optional music flags, delay, cues, stream address, bank and channel masks |
+| `$C0FA–$C0FF` | Optional timer-driven clip cursor, delay, bank and stereo routing |
 | `$C100–$C1FF` | Diagnostic page, read and written via the SDK |
-| `$C200–$C2FF` | Integer, floating-point and string scratch |
+| `$C200–$C2E7` | Integer, floating-point and string scratch |
+| `$C2E8–$C2F7` | Optional tracker wave RAM shadow for file effects |
 | `$C300–$DEFF` | 7,168 bytes shared by static frames, recursive argument transfer, the heap and recursive spills and locals |
 | `$DF00–$DFFF` | CPU stack, initially `SP = $E000` |
 | `$FF80` onward | DMA routine copied into high RAM at boot |
+| `$FF90–$FF9E` | Optional staged and active scanline scroll positions |
+
+## Display and audio interrupts
+
+The cart starts with interrupts masked. Each feature links its vector and data only when reachable. `present()` publishes shadow OAM and scroll settings during VBlank. It protects DMA and the register updates from interruption.
+
+* [Tracker music](../blood_gbc/music.asm) and [timed effects](../blood_gbc/effects.asm) use VBlank at `$0040`. A busy Blood frame can skip a presentation without skipping the interrupt. Turning the LCD off suspends VBlank.
+* [Parallax](../blood_gbc/parallax.asm) uses [STAT and LYC](https://gbdev.io/pandocs/STAT.html) at `$0048`. Each split is scheduled one scanline early. The handler waits for HBlank, writes [SCX and SCY](https://gbdev.io/pandocs/Scrolling.html), then restores the top band during VBlank. A frame without a new presentation repeats the last complete table.
+* [Sound files](../blood_gbc/clips.asm) advance at 256 Hz on the [hardware timer](https://gbdev.io/pandocs/Timer_and_Divider_Registers.html) at `$0050`. The timer reload accounts for CPU speed. STAT can interrupt a wave packet, while other bank-switching interrupts stay masked. Both audio handlers preserve registers and restore the interrupted ROM bank.
+* The [GB Studio script timers](../blood_gbc/gbs/timers.py) use the game’s presentation count. Callback scripts run during an ordinary game update.
+
+See [audio conversion](music.md) for packet validation, loop behavior and channel sharing, and [the raster tests](../tests/test_parallax.py) for pixel comparisons during simultaneous music and WAV playback.
 
 ## ROM banking
 

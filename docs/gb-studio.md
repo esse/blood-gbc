@@ -1,10 +1,24 @@
 # Import a GB Studio project
 
-`blood-gbc` reads a saved GB Studio project, generates a standalone top-down game in Blood and compiles it with the same backend as a hand-written game. The original project stays untouched. Imported events become Blood functions. The build does not invoke GB Studio, GBVM, plugin scripts or project build commands.
+`blood-gbc` reads a saved GB Studio project, generates a standalone Blood game and compiles it with the same backend as a hand-written game. The original project stays untouched. Imported events become Blood functions. The build does not invoke GB Studio, GBVM, plugin scripts or project build commands.
 
 <img src="kite-harbor.png" width="320" height="288" alt="The player and the keeper in Kite Harbor."> <img src="kite-harbor-dialogue.png" width="320" height="288" alt="The keeper gives the player a ticket and points east along the pier.">
 
-## Try the included project
+## Try the included projects
+
+[Sky Relay](../samples/sky-relay/README.md) takes you through all six [scene controllers](scene-engines.md). It uses a [plugin pack](plugins.md) with an event, sprite graphics, an editable [tracker score and radio effect](music.md). The project includes the original GB Studio resources. Build it or make an editable copy with the following commands.
+
+```sh
+make setup
+make sky-relay
+.venv/bin/pyboy build/sky-relay.gbc
+.venv/bin/blood-gbc import-gbs samples/sky-relay my-relay --strict
+.venv/bin/blood-gbc build my-relay --mbc5 --title "SKY RELAY" -o build/my-relay.gbc
+```
+
+<img src="sky-relay/terminal.png" width="240" height="216" alt="The airmail dispatcher."> <img src="sky-relay/hover.png" width="240" height="216" alt="The radio chart with the pointer over a station."> <img src="sky-relay/delivered.png" width="240" height="216" alt="The letter arrives at the summit.">
+
+[Kite Harbor](../samples/harbor/project.gbsproj) is a smaller top-down example. It demonstrates the two paths through the importer.
 
 From the repository root after `make setup`, use one of the following workflows.
 
@@ -28,17 +42,18 @@ In [Kite Harbor](../samples/harbor/project.gbsproj), walk **Right** until the ke
 
 ## Bring your own project
 
-Keep the `.gbsproj` file, `assets` and any `project` folder together. The importer accepts either a file or a directory with exactly one `.gbsproj`. Use the file path for direct builds. Version 3 projects can contain scenes and assets in the project JSON. Version 4 can split resources into `.gbsres` files under `project/` and the asset directories. The importer reads the PNG data locally.
+Keep the `.gbsproj` file and the `assets`, `project` and `plugins` folders together. The importer accepts either a file or a directory with exactly one `.gbsproj`. Use the file path for direct builds. Version 3 projects can contain scenes and assets in the project JSON. Version 4 can split resources into `.gbsres` files under `project/` and the asset directories. The importer reads PNG and audio assets locally. Save changes in the editor first so each split resource has its metadata.
 
 ```sh
 blood-gbc import-gbs path/to/game.gbsproj converted-game
 blood-gbc build converted-game --mbc5
 ```
 
-Choose a fresh output directory. Review warnings and `import.json` before using the conversion. The report lists each scene's ID, generated file, dimensions, tile counts, actor and trigger counts, and warnings. The `variables`, `arrays` and `constants` entries map project IDs to scalar slots, array fields and lengths, and constant values. If you rerun the import, use another directory and merge any changes you want to keep. There is no write-back to GB Studio.
+Choose a fresh output directory. Review warnings and `import.json` before using the conversion. The report lists each scene's ID, generated file, dimensions, controller, tile counts, camera bounds, parallax layers, actor and trigger counts, projectile definitions and warnings. It also lists plugins, referenced music, sound effects and the storage used for script arguments. The `variables`, `arrays` and `constants` entries map project IDs to scalar slots, array fields and lengths, and constant values. If you rerun the import, use another directory and merge any changes you want to keep. There is no write-back to GB Studio.
 
 * `package.blood` declares the new game's entry point. `console.blood` contains the cartridge SDK.
 * `main.blood` defines the world state, controls, movement, camera, window UI and scene dispatch.
+* When used, `controllers.blood`, `camera.blood`, `animations.blood`, `travel.blood` and `projectiles.blood` provide the corresponding game logic. Audio modules contain encoded register streams with a `play` function.
 * `room0.blood`, `room1.blood` and subsequent files contain scene setup, art, collision maps, actors, triggers and event functions. Large maps are split into bands so each drawing routine can read its own ROM bank.
 * `--strict` makes every reported warning fatal. The default emits a warning for skipped commands and recognized approximations. Missing assets, bad dimensions, invalid resource paths and malformed map data fail in either mode. A strict import can still exceed cartridge budgets when compiled.
 
@@ -46,17 +61,28 @@ Choose a fresh output directory. Review warnings and `import.json` before using 
 
 | Area | Conversion |
 | --- | --- |
-| World | Top-down D-pad movement on an 8-pixel grid. The player's feet cover two horizontal tiles. The camera follows the player and streams the approaching edge. Per-tile top, bottom, left and right collision bits block movement. |
+| World | [Top-down, adventure, platformer, point and click, shoot 'em up and logo](scene-engines.md). Each scene has its own controller, collision map, camera bounds and optional parallax. |
 | Backgrounds | Opaque PNGs with manual palettes or automatic RGB555 packing. Compressed tile colors and collisions, flips, priority, saved tileset layers and visible layer composition are supported. |
-| Actors | Player and NPC frames, directional and walking poses, horizontal mirroring, pinned actors, frame animation, visibility, position and facing. The first animation state is used. **A** interacts with the actor in front of the player. |
-| Music | [Tracker playback](music.md), stop, active channel selection and music routines 0–3. UGE and four-channel GB Studio MOD tracks are supported. |
-| Events | Scene and actor start scripts, actor interactions, trigger enter/leave, groups, comments, stop, scene switches, constant waits, and non-recursive custom events without parameters. |
+| Actors | Player and NPC animation states, frames, walking poses, mirroring, pinned actors, visibility, position and facing. [Scripted movement, push, interaction, updates, projectiles, contact and hit scripts](scene-engines.md#actors-and-projectiles) use scene-local actors. |
+| Audio | [UGE and four-channel MOD](music.md), stop, channel mask, music routines 0–3, beep, tone, crash, WAV, Game Boy VGM/VGZ and FX HAMMER effects. |
+| Plugins | [Asset packs, supported JavaScript event helpers, event adapters and scene mappings](plugins.md). |
+| Events | Scene and actor start scripts, trigger enter/leave, groups, comments, stop, scene switches, waits, input scripts, four repeating timers, camera controls, engine fields, movement callbacks and the supported parts of reusable scripts and prefabs. |
 | Dialogue | Text pages wrap to 18 columns and three rows. Use **A**, **B** or any key as configured. Numeric placeholders such as `$00$` and `$L0$` display signed decimal values. **Up/Down** move a menu cursor, **A** chooses and **B** cancels when enabled. |
 | Choices | `EVENT_CHOICE` returns 1 for the first option and 0 for the second. `EVENT_MENU` accepts 2–8 plain text options. It returns a one-based index, or 0 on cancellation. |
 | State | Scalars and array elements share a budget of 512 signed 16-bit words, including owner-local variables. Values survive scene transitions in WRAM. Scripts can use named integer constants, set, increment, decrement, flag operations, basic arithmetic, comparisons, conditions, switches, input waits and input tests. |
 | Arrays | Set a whole array, read or write an indexed element, get its length, iterate over its values or test membership. A whole-array assignment zeroes omitted elements. Indexes start at zero. An invalid constant index fails the import. An invalid computed index stops the cartridge with bounds trap `03`. |
 
-The supported command paths are defined in [events.py](../blood_gbc/gbs/events.py). The generated game uses a single, synchronous main loop. Actor updates, hit scripts, parallel scripts, plugin commands, raw GBVM, arbitrary expressions and external sound effects require manual porting. Other scene types use the top-down controller and produce a warning. Pixel positions may snap to the grid. Fonts, transitions, dialogue layout, animation timing and input timing can differ from GB Studio. The built-in ASCII font displays lowercase with uppercase glyphs. Non-ASCII dialogue characters become `?`.
+## Scripts and timing
+
+The [event translator](../blood_gbc/gbs/events.py) turns scripts into ordinary Blood functions. [Reusable scripts](https://www.gbstudio.dev/docs/scripting/custom-scripts/) can take actors, scalar values, scalar references and array references. A reference can point to an array element. Its index is captured at the call. A value argument gets its own storage. `END` returns from the current script. Nested calls are supported, and the importer diagnoses recursive custom-event expansion. [Native Blood recursion](runtime.md) remains available in the generated project. Actor and trigger [prefabs](../blood_gbc/gbs/scripts.py) inherit their saved scripts with per-instance argument overrides applied by event ID, including nested branches.
+
+A single loop runs script calls synchronously. A long dialogue, wait, camera pan or scripted walk can delay the next controller update. Audio interrupts continue independently while the display is active. Input scripts fire on a button press. The override option masks held buttons from ordinary movement. Removing a binding restores the default controls.
+
+`EVENT_SET_TIMER_SCRIPT` selects slot 1–4 and a child script. Seconds convert at 60 frames per second. Intervals round to the nearest 16 frames, from 1 to 255 such intervals. All four advance on the same 16-presentation clock. If a script holds the loop, repeated expirations coalesce. A timer cannot interrupt itself. Restart resets an active countdown, and disable clears it until another script installs it. Pausing scene updates suspends controller, input and actor updates while timers and audio continue. Scene entry resets these timers, input bindings and movement callbacks.
+
+## Porting differences
+
+Native scene movement uses the [rules and limits below](scene-engines.md). Fonts, transitions, dialogue layout, animation and input timing can differ from GB Studio. The built-in ASCII font displays lowercase with uppercase glyphs. Non-ASCII dialogue characters become `?`. Parallel VM threads, arbitrary expressions, custom native engine code, raw GBVM and unsupported plugin helpers need manual porting. Check `import.json`, then play through each route. A clean strict import establishes that no importer diagnostics were emitted. It cannot certify identical behavior to another engine.
 
 ## Cartridge limits
 
@@ -65,6 +91,6 @@ The supported command paths are defined in [events.py](../blood_gbc/gbs/events.p
 * The dialogue window uses the project's UI palette in a free background slot when one is available. If all eight slots are occupied, it shares the palette with the largest brightness difference between shades 0 and 3. Check that the artwork provides enough contrast for text.
 * A frame fits 40 hardware sprite parts. Offscreen actors share those slots. The player draws first, followed by actors in project order. If a whole sprite cannot fit, that sprite is omitted for the frame. Hardware also limits each scanline to ten parts. The report's `sprite_parts` sums each actor's largest pose, including offscreen actors.
 * Use `--mbc5` for larger games. A function and its private ROM data must fit together in 16 KiB. If a long event sequence fills a bank, split the generated function. MBC5 supplies save RAM, but imported variables only persist across power cycles if you add [save calls](console.md).
-* During play, the first eight diagnostic bytes at `$C100` hold the scene index, player X, player Y, facing, window mode (0 closed, 1 dialogue, 2 menu), the low byte of variable slot 0, and the camera X and Y in tiles. The [emulator tests](../tests/test_import.py) exercise the ferry trip, scrolling, menus and both project formats.
+* During play, the first eight diagnostic bytes at `$C100` hold the scene index, player X, player Y, facing, window mode (0 closed, 1 dialogue, 2 menu), the low byte of variable slot 0, and the camera X and Y in tiles. [Additional diagnostic bytes](scene-engines.md#emulator-inspection) describe continuous motion. The emulator tests exercise [Kite Harbor](../tests/test_import.py) and the [whole Sky Relay route](../tests/test_sky_relay.py).
 
 For the input conventions, see GB Studio's [backgrounds](https://www.gbstudio.dev/docs/assets/backgrounds/), [sprites](https://www.gbstudio.dev/docs/assets/sprites/), [actors](https://www.gbstudio.dev/docs/project-editor/actors/) and [resource definitions](https://github.com/chrismaltby/gb-studio/tree/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/shared/lib/resources).
