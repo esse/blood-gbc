@@ -89,6 +89,7 @@ def main_module(project):
     ]
     fields.extend(engines.fields(project))
     fields.extend(states.fields(project))
+    fields.extend(camera.fields(project, project.modes.intersection(engines.CONTROLLERS)))
     fields.extend(animations.fields(project))
     fields.extend(actors.fields(project, count))
     fields.extend((f"bound_{edge}", "u8", 0) for edge in camera.EDGES)
@@ -160,6 +161,7 @@ def main_module(project):
         .replace("// MUSIC_UPDATE", music)
         .replace("// RESET_INPUT", reset_input)
         .replace("// RESET_STATES", states.reset(project))
+        .replace("// RESET_CAMERA", camera.reset(project))
         .replace("// RESET_SHOTS", "for i in 0..4 { g.shots[i].kind = 0 }" if project.shots else "")
         .replace("// INPUT_SCRIPTS", inputs)
         .replace("// SCENE_UPDATE", "if !g.next { scene_update(mut g) }" if project.updates else "")
@@ -421,7 +423,7 @@ class Room:
         draw = self.bodies["scene_draw"]
         draw.append("let first = 0u8")
         if self.scene["mode"] != "LOGO":
-            visible = camera.visible(self.scene)
+            visible = camera.visible(self.scene, self.events.camera_controls)
             if None in plans.used:
                 self.animated(None, plans.used[None])
                 draw.append(f"if {visible} {{ first = player(mut g, first, x, y, walking) }}")

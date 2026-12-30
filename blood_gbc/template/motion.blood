@@ -31,37 +31,6 @@ fn draw_motion(mut g: World) needs { gbc.Console } {
 }
 
 @overflow(wrap)
-fn view_size(first: u8, size: u8, visible: u8) -> u8 {
-    if size - first > visible { return visible + 1 }
-    size - first
-}
-
-// Partial scroll exposes an extra row and column. Stream only the new edge
-// into the wrapping 32 by 32 hardware map, including a diagonal corner.
-@overflow(wrap)
-fn move_camera(mut g: World, cx: u16, cy: u16, full: bool) needs { gbc.Console } {
-    let x = (cx >> 3).to_u8()
-    let y = (cy >> 3).to_u8()
-    if full || x != g.camera_x || y != g.camera_y {
-        let w = view_size(x, g.width, 20)
-        let h = view_size(y, g.height, 18)
-        if full {
-            gbc.Console.screen_off()
-            paint(g.scene, x, y, w, h)
-        } else {
-            if x < g.camera_x { paint(g.scene, x, y, 1, h) }
-            if x > g.camera_x && w == 21 { paint(g.scene, x + 20, y, 1, h) }
-            if y < g.camera_y { paint(g.scene, x, y, w, 1) }
-            if y > g.camera_y && h == 19 { paint(g.scene, x, y + 18, w, 1) }
-        }
-        g.camera_x = x
-        g.camera_y = y
-    }
-    g.view_x = cx
-    g.view_y = cy
-}
-
-@overflow(wrap)
 fn start_motion(mut g: World) needs { gbc.Console } {
     g.fx = g.x.to_i16() << 7
     g.fy = g.y.to_i16() << 7
@@ -79,6 +48,7 @@ fn start_motion(mut g: World) needs { gbc.Console } {
     // RESET_PUSH
     // RESET_DASH
     // RESET_PLATFORM
+    // CAMERA_START
     let cx = aim(g.fx, g.bound_left, g.bound_right)
     let cy = aim(g.fy, g.bound_top, g.bound_bottom)
     if g.engine == SHMUP {
@@ -209,7 +179,7 @@ fn motion(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     g.x = (g.fx >> 7).to_u8()
     g.y = (g.fy >> 7).to_u8()
     if g.engine != SHMUP {
-        move_camera(mut g, aim(g.fx, g.bound_left, g.bound_right), aim(g.fy, g.bound_top, g.bound_bottom), false)
+        // FOLLOW_PLAYER
     }
     // DISPATCH_STATE
     if DASHES && g.dashing { return }

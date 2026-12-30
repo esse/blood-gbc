@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import actors, animations, scripts, shots, states
+from . import actors, animations, camera, scripts, shots, states
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -115,6 +115,7 @@ class Events:
         self.walkers = set()
         self.owner = ""
         self.context = {}
+        self.camera_controls = False
         self.count = 0
         self.pages = 0
 
@@ -443,6 +444,8 @@ class Events:
             return self.menu(cmd, args)
         if cmd == "EVENT_AWAIT_INPUT":
             return [f"game.await_input({buttons(args)})"]
+        if cmd in camera.COMMANDS:
+            return camera.command(self, cmd, args)
         if cmd in states.COMMANDS:
             return states.command(self, cmd, args, children, depth)
         if cmd == "EVENT_PLAYER_BOUNCE":

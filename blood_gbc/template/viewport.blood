@@ -1,0 +1,31 @@
+@overflow(wrap)
+fn view_size(first: u8, size: u8, visible: u8) -> u8 {
+    if size - first > visible { return visible + 1 }
+    size - first
+}
+
+// Partial scroll exposes an extra row and column. Stream only the new edge
+// into the wrapping 32 by 32 hardware map, including a diagonal corner.
+@overflow(wrap)
+fn move_camera(mut g: World, cx: u16, cy: u16, full: bool) needs { gbc.Console } {
+    let x = (cx >> 3).to_u8()
+    let y = (cy >> 3).to_u8()
+    // VIEW_JUMP
+    if redraw || x != g.camera_x || y != g.camera_y {
+        let w = view_size(x, g.width, 20)
+        let h = view_size(y, g.height, 18)
+        if redraw {
+            gbc.Console.screen_off()
+            paint(g.scene, x, y, w, h)
+        } else {
+            if x < g.camera_x { paint(g.scene, x, y, 1, h) }
+            if x > g.camera_x && w == 21 { paint(g.scene, x + 20, y, 1, h) }
+            if y < g.camera_y { paint(g.scene, x, y, w, 1) }
+            if y > g.camera_y && h == 19 { paint(g.scene, x, y + 18, w, 1) }
+        }
+        g.camera_x = x
+        g.camera_y = y
+    }
+    g.view_x = cx
+    g.view_y = cy
+}

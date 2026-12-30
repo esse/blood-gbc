@@ -1,0 +1,45 @@
+@overflow(wrap)
+pub fn idle(mut g: World) needs { gbc.Console } {
+    // MODE_IDLE
+    let x = (g.x.to_u16() << 3) + g.offset_x.to_u16()
+    let y = (g.y.to_u16() << 3) + g.offset_y.to_u16()
+    grid_view(mut g, x, y, false)
+}
+
+// Redraw the viewport after a teleport or a change of scene.
+@overflow(wrap)
+pub fn place(mut g: World) needs { gbc.Console } {
+    // MODE_BOUND
+    if g.y >= g.height { g.y = g.height - 1 }
+    g.offset_x = 0
+    g.offset_y = 0
+    // MODE_PLACE
+    follow_view(mut g, g.x.to_i16() << 3, g.y.to_i16() << 3, true)
+    idle(mut g)
+}
+
+@overflow(wrap)
+fn grid_view(mut g: World, x: u16, y: u16, walking: bool) needs { gbc.Console } {
+    // Retain full world coordinates for culling and diagnostics when the
+    // camera pans past the player at a fractional tile position.
+    g.grid_px = x
+    g.grid_py = y
+    let px = (x - g.view_x).to_u8()
+    let py = (y - g.view_y).to_u8() - 8
+    show(mut g, g.view_x, g.view_y, px, py, walking)
+}
+
+@overflow(wrap)
+fn walk(mut g: World, x: u8, y: u8) needs { gbc.Console } {
+    // STEP_SPEED
+        let px = between(g.x, x, phase) + g.offset_x.to_u16()
+        let py = between(g.y, y, phase) + g.offset_y.to_u16()
+        follow_view(mut g, px.to_i16(), py.to_i16(), false)
+        grid_view(mut g, px, py, true)
+    }
+    let old_x = g.x
+    let old_y = g.y
+    g.x = x
+    g.y = y
+    triggers(mut g, old_x, old_y)
+}

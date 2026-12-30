@@ -1,0 +1,114 @@
+// Scripted camera positions are the top left of the 160 by 144 viewport.
+// Bounds and offsets are in pixels. A subpixel accumulator drives slow pans.
+namespace game
+
+pub fn in_range(value: i16, low: i16, high: i16) -> i16 {
+    if value < low { return low }
+    if value > high { return high }
+    value
+}
+
+@overflow(wrap)
+pub fn camera_unit(value: i16, tiles: bool) -> i16 {
+    if tiles { return in_range(value, 0, 255) << 3 }
+    in_range(value, 0, 2040)
+}
+
+@overflow(wrap)
+fn follow_axis(pos: i16, view: u16, zone: i16, offset: i16, blocked: u8) -> i16 {
+    let current = view.to_i16()
+    let goal = pos - 72 - offset
+    if current < goal - zone && blocked & 1 == 0 { return goal - zone }
+    if current > goal + zone && blocked & 2 == 0 { return goal + zone }
+    current
+}
+
+@overflow(wrap)
+fn follow_view(mut g: World, px: i16, py: i16, full: bool) needs { gbc.Console } {
+    let x = g.view_x.to_i16()
+    let y = g.view_y.to_i16()
+    if g.follow & 1 != 0 { x = follow_axis(px, g.view_x, g.zone_x, g.bias_x, g.no_scroll) }
+    if g.follow & 2 != 0 { y = follow_axis(py, g.view_y, g.zone_y, g.bias_y, g.no_scroll >> 2) }
+    x = in_range(x, g.limit_left, g.limit_right)
+    y = in_range(y, g.limit_top, g.limit_bottom)
+    move_camera(mut g, x.to_u16(), y.to_u16(), full)
+}
+
+pub fn focus(mut g: World, px: i16, py: i16) needs { gbc.Console } {
+    follow_view(mut g, px, py, false)
+    idle(mut g)
+}
+
+@overflow(wrap)
+fn camera_draw(mut g: World, x: i16, y: i16) needs { gbc.Console } {
+    let left = in_range(x, g.limit_left, g.limit_right)
+    let top = in_range(y, g.limit_top, g.limit_bottom)
+    move_camera(mut g, left.to_u16(), top.to_u16(), false)
+    idle(mut g)
+}
+
+@overflow(wrap)
+pub fn camera_bounds(mut g: World, left: i16, top: i16, w: i16, h: i16) needs { gbc.Console } {
+    let right = (g.width.to_i16() - 20) << 3
+    let bottom = (g.height.to_i16() - 18) << 3
+    g.limit_left = in_range(left, 0, right)
+    g.limit_top = in_range(top, 0, bottom)
+    g.limit_right = in_range(left + w - 160, g.limit_left, right)
+    g.limit_bottom = in_range(top + h - 144, g.limit_top, bottom)
+    camera_draw(mut g, g.view_x.to_i16(), g.view_y.to_i16())
+}
+
+@overflow(wrap)
+fn pan_axis(current: i16, target: i16, step: i16) -> i16 {
+    if current < target - step { return current + step }
+    if current > target + step { return current - step }
+    target
+}
+
+@overflow(wrap)
+pub fn pan(mut g: World, x: i16, y: i16, speed: u8) needs { gbc.Console } {
+    g.follow = 0
+    let left = in_range(x, g.limit_left, g.limit_right)
+    let top = in_range(y, g.limit_top, g.limit_bottom)
+    if speed == 0 {
+        camera_draw(mut g, left, top)
+        return
+    }
+    let phase = 0u8
+    while g.view_x.to_i16() != left || g.view_y.to_i16() != top {
+        phase += speed
+        let step = (phase >> 4).to_i16()
+        phase &= 15
+        let cx = pan_axis(g.view_x.to_i16(), left, step)
+        let cy = pan_axis(g.view_y.to_i16(), top, step)
+        camera_draw(mut g, cx, cy)
+    }
+}
+
+@overflow(wrap)
+pub fn lock_view(mut g: World, px: i16, py: i16, speed: u8, axes: u8, block: u8) needs { gbc.Console } {
+    pan(mut g, px - 72 - g.bias_x, py - 72 - g.bias_y, speed)
+    g.follow = axes
+    g.no_scroll = block
+}
+
+// Deterministic displacement returns to the exact starting pixel. The
+// underlying tile map and parallax bands are streamed at each step.
+@overflow(wrap)
+pub fn shake(mut g: World, frames: u16, axes: u8, amount: i16) needs { gbc.Console } {
+    let left = g.view_x.to_i16()
+    let top = g.view_y.to_i16()
+    let delta = in_range(amount, 0, 255)
+    let phase = 0u8
+    let count = frames
+    while count != 0 {
+        let x = left
+        let y = top
+        if axes & 1 != 0 && phase & 1 == 0 { x += if phase == 0 { delta } else { 0i16 - delta } }
+        if axes & 2 != 0 && phase & 1 != 0 { y += if phase == 1 { delta } else { 0i16 - delta } }
+        camera_draw(mut g, x, y)
+        phase = (phase + 1) & 3
+        count -= 1
+    }
+    camera_draw(mut g, left, top)
+}

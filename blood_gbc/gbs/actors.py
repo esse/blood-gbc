@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .. import CompileError
 from ..driver import PACKAGE
+from . import camera
 from .animations import slot
 from .engines import CONTROLLERS, pushes
 from .project import direction, number
@@ -183,15 +184,21 @@ def module(project):
         reset += ["g.pushing = false", "g.push_timer = 0"]
     if continuous:
         reset += ["g.dashing = false", "g.vx = 0", "g.vy = 0"]
-    return (
+    grid_view = ""
+    if grid:
+        grid_view = (PACKAGE / "template/travel_grid.blood").read_text().strip()
+        if project.camera_controls:
+            grid_view = """g.offset_x = x.to_u8() & 7
+    g.offset_y = y.to_u8() & 7
+    follow_view(mut g, x, y, teleport)
+    grid_view(mut g, x.to_u16(), y.to_u16(), !teleport)"""
+    source = (
         source.replace("// CLEAR_MOVEMENT", "\n        ".join(reset))
         .replace("// END_MOVEMENT", "if actor == 0 { g.moving = false }" if continuous else "")
         .replace(
             "// CONTINUOUS_VIEW",
             (PACKAGE / "template/travel_motion.blood").read_text().strip() if continuous else "",
         )
-        .replace(
-            "// GRID_VIEW",
-            (PACKAGE / "template/travel_grid.blood").read_text().strip() if grid else "",
-        )
+        .replace("// GRID_VIEW", grid_view)
     )
+    return camera.movement(project, source)

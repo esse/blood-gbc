@@ -202,6 +202,7 @@ class Project:
     updates: bool = False
     travel: bool = False
     parallax: bool = False
+    camera_controls: bool = False
     script_words: int = 0
     animation_slots: int = 0
     run_animation: bool = False

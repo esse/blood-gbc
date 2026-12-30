@@ -14,8 +14,7 @@ fn shooter(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     if !forward { step = 0i16 - step }
     let x = g.view_x.to_i16()
     let y = g.view_y.to_i16()
-    if horizontal { x = scroll_limit(x + step, g.bound_left, g.bound_right) }
-    else { y = scroll_limit(y + step, g.bound_top, g.bound_bottom) }
+    // SCROLL_STEP
     // Autoscroll can move the ship into a wall without any joypad input.
     // Locked ships report the contact but keep their position on screen.
     let dx = (x - g.view_x.to_i16()) << 4

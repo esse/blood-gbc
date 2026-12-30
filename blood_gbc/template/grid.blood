@@ -1,0 +1,49 @@
+@overflow(wrap)
+pub fn idle(mut g: World) needs { gbc.Console } {
+    // MODE_IDLE
+    let cx = g.camera_x.to_u16() * 8
+    let cy = g.camera_y.to_u16() * 8
+    let x = (g.x - g.camera_x) * 8 + g.offset_x
+    let y = (g.y - g.camera_y) * 8 - 8 + g.offset_y
+    show(mut g, cx, cy, x, y, false)
+}
+
+// Redraw the viewport after a teleport or a change of scene.
+@overflow(wrap)
+pub fn place(mut g: World) needs { gbc.Console } {
+    // MODE_BOUND
+    if g.y >= g.height { g.y = g.height - 1 }
+    g.offset_x = 0
+    g.offset_y = 0
+    // MODE_PLACE
+    g.camera_x = camera(g.x, g.bound_left, g.bound_right)
+    g.camera_y = camera(g.y, g.bound_top, g.bound_bottom)
+    gbc.Console.screen_off()
+    paint(g.scene, g.camera_x, g.camera_y, 20, 18)
+    idle(mut g)
+}
+
+@overflow(wrap)
+fn walk(mut g: World, x: u8, y: u8) needs { gbc.Console } {
+    let left = camera(x, g.bound_left, g.bound_right)
+    let top = camera(y, g.bound_top, g.bound_bottom)
+    // Write only the approaching edge, then pan through hardware scroll.
+    if left > g.camera_x { paint(g.scene, left + 19, top, 1, 18) }
+    if left < g.camera_x { paint(g.scene, left, top, 1, 18) }
+    if top > g.camera_y { paint(g.scene, left, top + 17, 20, 1) }
+    if top < g.camera_y { paint(g.scene, left, top, 20, 1) }
+    // STEP_SPEED
+        let cx = between(g.camera_x, left, phase)
+        let cy = between(g.camera_y, top, phase)
+        let px = (between(g.x, x, phase) - cx).to_u8()
+        let py = (between(g.y, y, phase) - cy).to_u8() - 8
+        show(mut g, cx, cy, px + g.offset_x, py + g.offset_y, true)
+    }
+    let old_x = g.x
+    let old_y = g.y
+    g.x = x
+    g.y = y
+    g.camera_x = left
+    g.camera_y = top
+    triggers(mut g, old_x, old_y)
+}

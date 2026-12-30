@@ -143,6 +143,10 @@ SIMPLE = {
     "actorSetDirectionToScriptValue": ("ACTOR_SET_DIRECTION", "actorId direction"),
     "sceneSwitchUsingScriptValues": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
     "sceneSwitch": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
+    "cameraMoveToScriptValues": ("CAMERA_MOVE_TO", "x y speed units"),
+    "cameraSetBoundsToScriptValues": ("CAMERA_SET_BOUNDS", "x y width height units"),
+    "cameraSetPropertyToScriptValue": ("CAMERA_PROPERTY_SET", "property value"),
+    "cameraLock": ("CAMERA_LOCK", "speed axis preventScroll"),
     "playerBounce": ("PLAYER_BOUNCE", "height"),
     "inputAwait": ("AWAIT_INPUT", "input"),
     "inputScriptRemove": ("REMOVE_INPUT_SCRIPT", "input"),
@@ -248,6 +252,17 @@ class Expansion:
             )
         elif name == "inputScriptSet":
             self.emit("SET_INPUT_SCRIPT", {"true": arg(2, [])}, input=arg(0), override=arg(1))
+        elif name == "cameraShakeScriptValue":
+            axes = (truth(arg(0)), truth(arg(1)))
+            if any(axes):
+                direction = "diagonal" if all(axes) else "horizontal" if axes[0] else "vertical"
+                self.emit(
+                    "CAMERA_SHAKE",
+                    units="frames",
+                    frames=arg(2),
+                    shakeDirection=direction,
+                    magnitude=arg(3),
+                )
         elif name == "musicRoutineSet":
             self.emit("SET_MUSIC_ROUTINE", {"true": arg(1, [])}, routine=arg(0))
         elif name == "musicSetMuteMask":

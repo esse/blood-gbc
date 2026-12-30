@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .. import CompileError
 from ..driver import PACKAGE
-from . import states
+from . import camera, states
 from .project import MODES, number
 
 CONTROLLERS = {
@@ -316,6 +316,8 @@ def controller_module(project):
     parts = ["namespace game", constants(project)]
     if project.modes.intersection(CONTROLLERS):
         templates = PACKAGE / "template"
+        if not project.camera_controls:
+            parts.append(camera.viewport(project))
         calls = []
         dashes = dash_modes(project)
         if dashes:
@@ -392,10 +394,14 @@ def controller_module(project):
             .replace("// MODE_STEP", "\n    ".join(calls))
             .rstrip()
         )
-    return "\n\n".join(parts) + "\n"
+    return camera.movement(project, "\n\n".join(parts) + "\n")
 
 
 def configure(source, project):
+    grid_file = "grid_camera.blood" if project.camera_controls else "grid.blood"
+    source = source.replace(
+        "// GRID_FUNCTIONS", (PACKAGE / "template" / grid_file).read_text().rstrip()
+    )
     moving = project.modes.intersection(CONTROLLERS)
     special = project.modes != {"TOPDOWN"}
     step = []
@@ -429,7 +435,17 @@ def configure(source, project):
         # show() gets the on-screen position including intermediate grid steps.
         # y wraps at the top edge, so undo the sprite offset before widening it.
         debug += ["let px = cx + x.to_u16()", "let py = cy + (y + 8).to_u16()"]
-        if any(scene.get("scrollBounds") for scene in project.scenes):
+        if project.camera_controls:
+            debug += [
+                "if g.engine >= ADVENTURE {",
+                "    px = (g.fx >> 4).to_u16()",
+                "    py = (g.fy >> 4).to_u16()",
+                "} else {",
+                "    px = g.grid_px",
+                "    py = g.grid_py",
+                "}",
+            ]
+        elif any(scene.get("scrollBounds") for scene in project.scenes):
             debug += [
                 "if g.engine >= ADVENTURE {",
                 "    px = (g.fx >> 4).to_u16()",
@@ -446,6 +462,10 @@ def configure(source, project):
             "gbc.Console.write(17, if g.grounded { 1 } else { 0 })",
             "gbc.Console.write(18, if g.climbing { 1 } else { 0 })",
         ]
+    elif project.camera_controls:
+        for i, value in enumerate(("g.grid_px", "g.grid_py", "cx", "cy")):
+            debug.append(f"gbc.Console.write({8 + i * 2}, ({value}).to_u8())")
+            debug.append(f"gbc.Console.write({9 + i * 2}, (({value}) >> 8).to_u8())")
     if "LOGO" in project.modes:
         place.append("if g.engine == LOGO { g.x = 0; g.y = 0 }")
     bound = "if g.x > g.width - 2 { g.x = g.width - 2 }"
@@ -457,6 +477,7 @@ def configure(source, project):
     # even in an otherwise tile-based project.
     fast = (
         moving
+        or project.camera_controls
         or project.parallax
         or project.travel
         or any(len(scene["actors"]) > 3 for scene in project.scenes)
