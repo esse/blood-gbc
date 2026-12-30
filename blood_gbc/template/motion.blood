@@ -109,7 +109,10 @@ fn talk(mut g: World) needs { gbc.Console } {
 @overflow(wrap)
 fn side_wall(mut g: World, x: u8, y: u8, right: bool) -> bool needs { gbc.Console } {
     let mask = if right { 4u8 } else { 8u8 }
-    if collision(g.scene, x, y) & mask != 0 { return true }
+    if collision(g.scene, x, y) & mask != 0 {
+        // WALL_CONTACT
+        return true
+    }
     occupied(mut g, if right { x - 1 } else { x }, y)
 }
 
@@ -146,7 +149,10 @@ fn row_wall(mut g: World, row: u8, down: bool) -> bool needs { gbc.Console } {
     let x = left
     while x <= right {
         let tile = collision(g.scene, x, row)
-        if tile & mask != 0 && !(down && g.drop != 0 && tile & 15 == 1) { return true }
+        if tile & mask != 0 && !(down && g.drop != 0 && tile & 15 == 1) {
+            // WALL_CONTACT
+            return true
+        }
         x += 1
     }
     false

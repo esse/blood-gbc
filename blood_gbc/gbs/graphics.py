@@ -200,6 +200,8 @@ class Background:
             )
         collisions = bytes(unpack(scene.get("collisions"), w * h, "collisions"))
         extra = {c & 0xF0 for c in collisions} - {0}
+        if scene["mode"] == "SHMUP":
+            project.shooter_walls |= any(c & 15 for c in collisions)
         if scene["mode"] == "PLATFORM":
             project.ladders |= 16 in extra
             project.slopes |= bool(extra.intersection(range(32, 113, 16)))

@@ -150,6 +150,7 @@ class Project:
     engine_fields: dict = field(default_factory=dict)
     ladders: bool = False
     slopes: bool = False
+    shooter_walls: bool = False
 
     @property
     def screen_triggers(self):

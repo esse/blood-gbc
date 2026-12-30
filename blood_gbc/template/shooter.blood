@@ -5,6 +5,7 @@ pub fn speed_limit(value: i16) -> u8 {
 @overflow(wrap)
 fn shooter(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     // OLD_VIEW
+    // RESET_WALL
     let horizontal = g.facing < 2
     let forward = g.facing == 0 || g.facing == 3
     g.phase += g.scroll_speed
@@ -15,8 +16,20 @@ fn shooter(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     let y = g.view_y.to_i16()
     if horizontal { x = clamp_pos(x + step, (g.width.to_i16() - 20) << 3) }
     else { y = clamp_pos(y + step, (g.height.to_i16() - 18) << 3) }
-    g.fx += (x - g.view_x.to_i16()) << 4
-    g.fy += (y - g.view_y.to_i16()) << 4
+    // Autoscroll can move the ship into a wall without any joypad input.
+    // Locked ships report the contact but keep their position on screen.
+    let dx = (x - g.view_x.to_i16()) << 4
+    let dy = (y - g.view_y.to_i16()) << 4
+    let nx = g.fx + dx
+    let ny = g.fy + dy
+    if SHOOTER_TILES {
+        if horizontal { let _ = move_x(mut g, dx) }
+        else { let _ = move_y(mut g, dy) }
+    }
+    if SHOOTER_LOCK || !SHOOTER_TILES {
+        g.fx = nx
+        g.fy = ny
+    }
     move_camera(mut g, x.to_u16(), y.to_u16(), false)
     let speed = PLAYER_SPEED
     if !SHOOTER_LOCK || !horizontal { let _ = move_x(mut g, axis(keys, gbc.RIGHT, gbc.LEFT, speed)) }

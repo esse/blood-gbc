@@ -39,6 +39,8 @@ def fields(project):
         result.extend(MOTION_FIELDS)
     if "SHMUP" in project.modes:
         result.append(("scroll_speed", "u8", scroll_speed(project)))
+        if wall_group(project):
+            result += [("hit_wall", "bool", "false"), ("wall_delay", "u8", 0)]
     return result
 
 
@@ -46,6 +48,17 @@ def scroll_speed(project):
     return number(
         project.engine_fields.get("shooter_scroll_speed", 32), "shooter_scroll_speed", 128
     )
+
+
+def wall_group(project):
+    if "SHMUP" not in project.modes:
+        return None
+    choices = {
+        "COLLISION_GROUP_NONE": None,
+        **{f"COLLISION_GROUP_{i}": str(i) for i in range(1, 4)},
+    }
+    value = option(project, "SHOOTER_WALL_COLLISION_GROUP", "COLLISION_GROUP_NONE", choices)
+    return choices[value]
 
 
 def option(project, name, default, values):
@@ -133,7 +146,14 @@ def constants(project):
             else 0,
         )
     if "SHMUP" in project.modes:
-        define("SHOOTER_LOCK", get("SHOOTER_MOVEMENT_TYPE") == "MOVEMENT_TYPE_LOCK_PERPENDICULAR")
+        movement = option(
+            project,
+            "SHOOTER_MOVEMENT_TYPE",
+            "MOVEMENT_TYPE_FREE",
+            ("MOVEMENT_TYPE_FREE", "MOVEMENT_TYPE_LOCK_PERPENDICULAR"),
+        )
+        define("SHOOTER_LOCK", movement == "MOVEMENT_TYPE_LOCK_PERPENDICULAR")
+        define("SHOOTER_TILES", project.shooter_walls)
         option(
             project,
             "SHOOTER_TRIGGER_ACTIVATION",
@@ -164,6 +184,9 @@ def controller_module(project):
                 source = (templates / (name + ".blood")).read_text().rstrip()
                 if name == "shooter":
                     source = source.replace(
+                        "// RESET_WALL", "g.hit_wall = false" if wall_group(project) else ""
+                    )
+                    source = source.replace(
                         "// OLD_VIEW",
                         "let old_x = g.view_x\n    let old_y = g.view_y"
                         if project.screen_triggers
@@ -179,6 +202,7 @@ def controller_module(project):
         parts.append(
             (templates / "motion.blood")
             .read_text()
+            .replace("// WALL_CONTACT", "g.hit_wall = true" if wall_group(project) else "")
             .replace("// MODE_STEP", "\n    ".join(calls))
             .rstrip()
         )

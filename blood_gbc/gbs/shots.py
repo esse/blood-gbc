@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from .engines import CONTROLLERS
+from .engines import CONTROLLERS, wall_group
 from .project import direction, number
 from .source import function, indent
 
@@ -135,7 +135,20 @@ class Collisions:
         return {key: self.room.events.script(obj, f"{prefix}{key}Script") for key in GROUPS}
 
     def prepare(self):
-        self.player = self.scripts(self.room.scene, "playerHit")
+        room = self.room
+        self.player = self.scripts(room.scene, "playerHit")
+        if room.scene["mode"] == "SHMUP" and (group := wall_group(room.project)):
+            if hit := self.player[group]:
+                room.bodies["setup"].append("g.wall_delay = 0")
+                room.bodies["scene_update"].extend(
+                    [
+                        "if g.wall_delay != 0 { g.wall_delay -= 1 }",
+                        "if g.hit_wall && g.wall_delay == 0 {",
+                        "    g.wall_delay = 20",
+                        *indent(hit),
+                        "}",
+                    ]
+                )
 
     def actor(self, actor, index):
         room = self.room
