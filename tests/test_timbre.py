@@ -162,3 +162,16 @@ def test_waveform_macro_during_delayed_first_trigger():
     frames = timeline(render(song)[0])
     assert frames[0][0x34] == 255 and 0x1E not in frames[0]
     assert frames[2][0x1E] & 128
+
+
+def test_waveform_macro_reenables_dac_before_a_simultaneous_pitch_change():
+    song = read_uge(uge({0: {2: (33, 1, 0, 0)}}, waves=WAVES))
+    macro = (Step(None, 0, 0, 0), Step(7, 0, 9, 1))
+    song.instruments[1, 1] = replace(song.instruments[1, 1], macro=macro)
+    data, _ = render(song)
+    _, packet = list(stream.packets(data))[1]
+    writes = list(zip(packet[2::2], packet[3::2], strict=True))
+    assert writes[0] == (0x1A, 0)
+    assert writes[16:18] == [(0x3F, 255), (0x1A, 128)]
+    assert [reg for reg, _ in writes[18:]] == [0x1D, 0x1E]
+    assert writes[-1][1] & 128

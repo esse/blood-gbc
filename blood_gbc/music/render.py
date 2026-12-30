@@ -82,8 +82,9 @@ def packet(song, writes):
         if waveform is not None and (reg == -1 or 0x1A <= reg <= 0x1E):
             pairs.append((0x1A, 0))
             pairs.extend(enumerate(song.waves[waveform], start=0x30))
+            pairs.append((0x1A, writes[0x1A]))
             waveform = None
-        if reg > 0:
+        if reg > 0 and not (reg == 0x1A and -1 in writes):
             pairs.append((reg, value))
     if len(pairs) > stream.MAX_WRITES:
         raise CompileError("too many APU writes in one frame")

@@ -168,6 +168,39 @@ def test_uge_subpattern_delay_retriggers_only_on_matching_row_ticks():
     assert [i for i, f in enumerate(frames[:12]) if f.get(0x14, 0) & 128] == [0, 1, 2, 3, 7]
 
 
+@pytest.mark.parametrize("delay", [0, 4, 6])
+@pytest.mark.parametrize("instrument", [0, 1])
+def test_uge_skipped_delay_does_not_sound_on_later_rests(delay, instrument):
+    rows = {
+        0: {0: (25, 1, 0, 0)},
+        1: {0: (24, instrument, 7, delay)},
+        3: {0: (90, 0, 1, 3)},
+    }
+    frames = timeline(render(read_uge(uge(rows, speed=4)))[0])
+    assert periods(frames)[:13] == [pitch(25)] * 13
+    assert all(0x14 not in frame for frame in frames[4:13])
+    # The driver's stored period still supplies the next slide.
+    assert periods(frames)[13] == pitch(24) + 3
+
+
+@pytest.mark.parametrize("instrument", [0, 1])
+def test_uge_immediate_cut_writes_pitch_with_the_notes_high_mask(instrument):
+    rows = {0: {0: (25, 1, 0, 0)}, 1: {0: (24, instrument, 14, 0)}}
+    frames = timeline(render(read_uge(uge(rows, speed=4)))[0])
+    assert frames[4][0x12] == 0
+    assert periods(frames)[4] == pitch(24)
+    assert frames[4][0x14] >> 7 == instrument
+
+
+def test_uge_wave_legato_timbre_and_volume_slide_have_distinct_triggers():
+    rows = {0: {2: (25, 1, 0, 0)}, 1: {2: (24, 0, 9, 5)}, 2: {2: (25, 0, 10, 3)}}
+    song = read_uge(uge(rows, speed=4, waves={5: bytes([5]) * 32}))
+    frames = timeline(render(song)[0])
+    assert frames[4][0x30] == 0x55
+    assert not frames[4][0x1E] & 128
+    assert frames[8][0x1E] & 128
+
+
 def test_uge_slides_legato_envelope_and_global_counter():
     rows = {
         0: {0: (24, 1, 1, 3)},

@@ -217,6 +217,38 @@ def compare_voice(root, channel):
             36,
             speed=1,
         )
+    # Each triplet starts from a known instrument, applies one command,
+    # then leaves a row empty to catch late changes to pitch or trigger.
+    commands = [
+        0x024,
+        0x103,
+        0x205,
+        0x307,
+        0x454,
+        0x563,
+        0x700,
+        0x701,
+        0x703,
+        0x706,
+        0x831,
+        (0x940, 0x940, 0x905, 0x908)[channel],
+        0xA03,
+        0xA10,
+        0xC00,
+        0xC05,
+        0xC78,
+        0xCB0,
+        0xE00,
+        0xE01,
+        0xE07,
+    ]
+    for kind, note, instrument in (("attack", 24, 1), ("legato", 24, 0), ("rest", 90, 0)):
+        rows = []
+        for command in commands:
+            rows.extend(
+                [(25, 1, 0, 0), (note, instrument, command >> 8, command & 255), (90, 0, 0, 0)]
+            )
+        check(f"effects on {kind}", rows, len(rows) * 4)
     check(
         "timbre and panning",
         [
@@ -253,6 +285,19 @@ def compare_voice(root, channel):
         "instrument delay",
         [(20, 1, 0, 0)],
         macro={i: (36 + i, 0, 7, p) for i, p in enumerate([0, 1, 2, 3, 1, 0, 6, 3])},
+    )
+    check(
+        "offsets during delay and cut",
+        [
+            (30, 1, 7, 2),
+            (90, 0, 14, 1),
+            (30, 1, 7, 0),
+            (24, 0, 7, 6),
+            (27, 1, 14, 0),
+            (24, 1, 0, 0),
+        ],
+        ticks=24,
+        macro={0: (36, 0, 0, 0), 1: (37, 0, 0, 0), 2: (38, 1, 0, 0)},
     )
 
 

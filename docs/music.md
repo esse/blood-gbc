@@ -85,6 +85,8 @@ The [clip player](../blood_gbc/clips.asm) reserves the [hardware timer](https://
 | `Axy`, `Cxy`, `Exx` | Apply a volume slide on the first tick, set level and envelope, or cut the note at the selected tick. Wave levels use the four NR32 settings. |
 | `Bxx`, `Dxx`, `Fxx` | One-based order jump, one-based row break and ticks per row. `F00` lasts 256 ticks. |
 
+On a row, `700` and delays at least as long as the row skip the trigger entirely. Empty rows after a skipped note preserve the last audible pitch. A later slide uses the stored pitch of the skipped note. Instrument subpatterns still run during the delay and can change pitch before the trigger.
+
 Instrument steps run after the channel’s row effect on each tick. They can apply note offsets, jump within the table, slide pitch or volume, change the waveform, set routing, issue a cue or change the song position and speed. In an instrument subpattern, `7xx` retriggers when the current tick within the row equals `xx`, including tick zero. An instrument `Exx` cuts only on tick zero regardless of its parameter. Use a row `Exx` to cut at a particular tick.
 
 Keep pulse and wave offsets within the 72-note range. The converter clamps their periods to 0–2047. A wave volume slide reads back the two level bits and the fixed bits of NR32 before applying the slide. On the noise channel the driver converts a byte to an NR43 polynomial. Ordinary slides change the noise output temporarily, while tone portamento also moves the saved period.

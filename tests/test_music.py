@@ -63,11 +63,18 @@ def test_order_tempo_note_delay_panning_cut_and_macro():
     ticks = timeline(data)
     # Jump to pattern 2 and break into its second row, then jump back to its first.
     assert frames == 16
-    # The instrument is installed immediately. Only the trigger is delayed.
-    assert ticks[0] == {0x10: 0, 0x11: 128, 0x12: 192, 0x24: 0x42, 0x25: 0xF1}
-    assert 0x14 not in ticks[1]
-    assert ticks[2][0x14] & 128
-    assert ticks[3][0x13] != ticks[2][0x13]
+    # Subpattern offsets write pitch from tick zero. Only the trigger waits.
+    assert ticks[0] == {
+        0x10: 0,
+        0x11: 128,
+        0x12: 192,
+        0x13: 158,
+        0x14: 6,
+        0x24: 0x42,
+        0x25: 0xF1,
+    }
+    assert [f[0x13] + 256 * (f[0x14] & 7) for f in ticks[:4]] == [1694, 1714, 1732, 1694]
+    assert [f[0x14] >> 7 for f in ticks[:4]] == [0, 0, 1, 0]
     assert ticks[5][0x12] == 0
     assert ticks[8][0] == 8 and ticks[12][0] == 4
     assert next(packet for loop, packet in stream.packets(data) if loop)[2:4] == bytes([0, 8])

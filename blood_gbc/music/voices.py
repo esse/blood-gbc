@@ -51,7 +51,6 @@ class Channel:
     volume: int = 0
     envelope: int = 0
     macro: int = 0
-    playing: bool = False
     last_pitch: int = -1
     polynomial: int = 0
     retrigger: bool = False
@@ -70,7 +69,6 @@ class Channel:
             self.note = 58 - 6 * (self.instrument % 8) + (self.note - 24) // 3
         self.period = self.note_pitch(self.note)
         self.macro = 0
-        self.playing = True
 
     def note_pitch(self, note):
         return note if self.index == 3 else pitch(note)
@@ -116,8 +114,10 @@ class Channel:
             high |= writes.get(lo + 1, 0) & 0x80
             writes[lo + 1] = high | (period >> 8)
 
+    def play(self, writes, trigger):
+        self.tune(writes, self.period, trigger)
+
     def cut(self, writes):
-        self.playing = False
         self.volume = self.envelope = 0
         writes[(0x12, 0x17, 0x1C, 0x21)[self.index]] = 0
 
@@ -130,11 +130,11 @@ class Channel:
                 song.warn(f"waveform {param} is outside 0..15")
                 return
             writes[-1] = param
-            if self.playing:
-                writes[0x1A] = 128
-                # A delayed first note has no pitch to retrigger yet.
-                if self.last_pitch >= 0:
-                    self.tune(writes, self.last_pitch, True)
+            writes[0x1A] = 128
+            # A delayed first note has no pitch to retrigger yet. A legato
+            # note clears the high mask even when replacing the waveform.
+            if self.last_pitch >= 0:
+                self.play(writes, self.retrigger)
         else:
             self.polynomial = (self.polynomial & ~8) | param
             writes[0x22] = self.polynomial
@@ -154,8 +154,6 @@ class Channel:
             writes[0x1C] = wave_level(volume) << 5
         else:
             writes[(0x12, 0x17, 0, 0x21)[self.index]] = (volume << 4) | envelope
-        if self.instrument:
-            self.playing = True
 
     def slide(self, step):
         self.period += min(step, max(-step, self.destination - self.period))
@@ -171,24 +169,27 @@ class Channel:
         return min(2047, pitch(self.note) + amount)
 
     def effect(self, song, writes, clock, code, param, tick, *, macro=False):
-        """Apply a row effect or an instrument step. Return whether to key on."""
+        """Only effects that write frequency registers commit a pending pitch."""
         first = macro or tick == 0
         moving = macro or tick != 0
         if code == 0 and param:
             # hUGEDriver selects an interval using a wrapping, song-wide byte.
             self.period = self.arpeggio(clock, param)
+            self.play(writes, False)
         elif code in (1, 2) and moving:
             change = param if code == 1 else -param
             self.period = min(2047, max(0, self.period + change))
+            self.play(writes, False)
         elif code == 3:
             if not moving:
                 self.destination = self.note_pitch(self.note)
             else:
                 self.slide(param)
-                attack, self.retrigger = self.retrigger, False
-                return attack
+                self.play(writes, self.retrigger)
+                self.retrigger = False
         elif code == 4 and moving:
             self.period = self.vibrato(clock, param)
+            self.play(writes, False)
         elif code == 5 and first:
             writes[0x24] = param & 0x77
         elif code == 6 and first:
@@ -199,16 +200,20 @@ class Channel:
         elif code == 7:
             # A row suppresses its initial trigger. A subpattern can also
             # retrigger at tick zero and never queues a later key-on.
-            return (macro or tick != 0) and tick == param and self.retrigger
+            if moving and tick == param:
+                self.play(writes, self.retrigger)
         elif code == 8 and first:
             writes[0x25] = param
+        elif code == 9 and first:
+            self.timbre(song, writes, param)
         elif code == 10 and first:
             # The driver slides the high nibble read back from hardware.
             # On NR32 bits 7 and 4 read as one, only bits 6 and 5 stick.
             high = 9 | (wave_level(self.volume) << 1) if self.index == 2 else self.volume
             volume = min(15, max(0, high - (param & 15)) + (param >> 4))
             self.write_volume(writes, LEVELS[(volume >> 1) & 3] if self.index == 2 else volume)
-            return self.index != 2 or self.retrigger
+            # Axy explicitly sets bit 7 before calling the play routine.
+            self.play(writes, True)
         elif code == 11 and first:
             clock.jump = param - 1 if param else clock.order + 1
             if clock.skip is None:
@@ -220,19 +225,19 @@ class Channel:
             if self.index == 2 and param and not level:
                 level = 1  # The swapped byte is nonzero even for Cx0.
             self.write_volume(writes, level, envelope)
-            return self.index != 2 and self.retrigger
+            if self.index != 2:
+                self.play(writes, self.retrigger)
         elif code == 13 and first:
             clock.skip = param - 1 if param else None
         elif code == 14 and tick == (0 if macro else param):
             self.cut(writes)
         elif code == 15 and first:
             clock.speed = param or 256
-        return False
 
     def tick(self, song, writes, clock, cell, tick):
         code = cell.effect
-        attack = False
-        if tick == 0 and cell.note is not None:
+        new = tick == 0 and cell.note is not None
+        if new:
             previous = self.period
             self.retrigger = bool(cell.instrument)
             if cell.instrument:
@@ -244,24 +249,16 @@ class Channel:
                 self.period = self.note_pitch(self.note)
             if code == 3:
                 self.period = previous
-            elif code != 7:
-                attack = bool(cell.instrument)
-        attack |= self.effect(song, writes, clock, code, cell.param, tick)
-        timbre = cell.param if code == 9 and not tick else None
+        self.effect(song, writes, clock, code, cell.param, tick)
+        if new and code not in (3, 7):
+            self.play(writes, self.retrigger)
         step = self.macro_step()
         if step:
             if step.offset is not None:
                 self.period = self.note_pitch(self.note + step.offset)
-            if step.effect == 9:
-                timbre = step.param
-            elif step.effect or step.param:
-                attack |= self.effect(
-                    song, writes, clock, step.effect, step.param, tick, macro=True
-                )
-        if self.playing and (code != 7 or tick >= cell.param and cell.param):
-            self.tune(writes, self.period, attack)
-        if timbre is not None:
-            self.timbre(song, writes, timbre)
+                self.play(writes, False)
+            if step.effect or step.param:
+                self.effect(song, writes, clock, step.effect, step.param, tick, macro=True)
 
 
 class NoiseChannel(Channel):
@@ -272,6 +269,9 @@ class NoiseChannel(Channel):
         writes[0x22] = self.polynomial
         if trigger:
             writes[0x23] = 128 | (64 if self.voice.length is not None else 0)
+
+    def play(self, writes, trigger):
+        self.write_noise(writes, self.period, trigger)
 
     def noise_effect(self, song, writes, clock, code, param, tick, *, macro=False):
         # Pitch effects use the same word arithmetic as the pulse voices,
@@ -292,16 +292,8 @@ class NoiseChannel(Channel):
             trigger, self.retrigger = self.retrigger, False
         elif code == 4 and moving:
             note = self.vibrato(clock, param)
-        elif code == 9:
-            if macro or not tick:
-                self.timbre(song, writes, param)
-            return
         else:
-            attack = self.effect(song, writes, clock, code, param, tick, macro=macro)
-            if (code in (10, 12) and (macro or not tick)) or (
-                code == 7 and moving and tick == param
-            ):
-                self.write_noise(writes, self.period, attack)
+            self.effect(song, writes, clock, code, param, tick, macro=macro)
             return
         self.write_noise(writes, uge_noise(note, self.voice.short_noise), trigger)
 
