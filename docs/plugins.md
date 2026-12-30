@@ -19,7 +19,11 @@ blood-gbc import-gbs samples/sky-relay relay --javascript --strict
 blood-gbc build samples/sky-relay/project.gbsproj --javascript --strict --mbc5 -o build/relay.gbc
 ```
 
-The importer loads each handler once in its own JavaScript realm. Both CommonJS and common forms of ES imports and exports work. Relative modules and JSON are resolved inside the event directory. A handler can return a promise that settles through microtasks. Branch callbacks must finish synchronously. The JavaScript runs on the build machine during import. Its helper calls become Blood source. The generated game has no JavaScript dependency.
+The importer loads each `event*.js`, `event*.cjs` or `event*.mjs` handler once in its own JavaScript realm. JavaScript runs on the build machine during import. Its helper calls become Blood source. The generated game has no JavaScript dependency.
+
+Use CommonJS `require()`, static ES imports or dynamic `import()` for relative JavaScript and JSON files inside the event directory. An ES module can use top-level `await`. For example, `const { default: scores } = await import("./scores.json")` loads a local JSON file. Dependencies are cached per handler. `import.meta.url` names a virtual location under `plugin://events/`. Handlers can return promises that settle through microtasks. Branch callbacks must finish synchronously.
+
+The loader translates ES declarations into local module bindings. Named imports capture the value at module initialization. For mutable exports, use a namespace import such as `import * as counter from "./counter.js"` and read `counter.value` when needed. Avoid circular imports and use `import()` when loading an asynchronous module from CommonJS.
 
 For example, save a JSON array of numbers in `events/rewards.json` next to this `events/eventRewards.js` module.
 

@@ -7,7 +7,7 @@
   const console = { log() {}, warn() {}, error() {}, info() {}, debug() {} };
   globalThis.console = console;
 
-  function load({ files, entry }) {
+  async function load({ files, entry }) {
     const cache = new Map();
     const l10n = (key) => key;
     l10n.default = l10n;
@@ -47,30 +47,90 @@
       ["../helpers/trimlines", trimLines],
       ["shared/lib/helpers/trimlines", trimLines],
     ]);
+    const AsyncFunction = (async function() {}).constructor;
+    function namespace(record) {
+      const value = record.module.exports;
+      if (record.esm) return value;
+      // Preserve the identity of CommonJS/JSON values and of their namespace
+      // objects across repeated import() calls.
+      if (!record.namespace) {
+        const ns = Object.create(null);
+        for (const key of Object.keys(value ?? {})) {
+          Object.defineProperty(ns, key, { enumerable: true, get: () => value[key] });
+        }
+        if (!own(ns, "default")) ns.default = value;
+        record.namespace = ns;
+      }
+      return record.namespace;
+    }
     function requireFile(dir, path) {
-      if (builtins.has(path)) return builtins.get(path);
+      if (builtins.has(path)) {
+        if (!cache.has(path)) cache.set(path, { module: { exports: builtins.get(path) } });
+        return cache.get(path);
+      }
       if (typeof path !== "string" || !path.startsWith("."))
         throw Error("unsupported JavaScript module " + path);
       const key = resolve(dir, path);
-      const name = ["", ".js", ".json", ".mjs", ".cjs", "/index.js"].map(s => key + s)
-        .find(k => own(files, k));
+      const name = ["", ".js", ".json", ".mjs", ".cjs", "/index.js", "/index.mjs", "/index.cjs"]
+        .map(s => key + s).find(k => own(files, k));
       if (!name) throw Error("missing JavaScript module " + key);
-      if (cache.has(name)) return cache.get(name).exports;
-      const module = { exports: {} };
-      cache.set(name, module);
+      if (cache.has(name)) return cache.get(name);
       const item = files[name];
-      if (name.endsWith(".json")) {
-        module.exports = parse(item.text);
-      } else {
-        if (!/\.[cm]?js$/.test(name)) throw Error("expected a JavaScript or JSON module");
-        const folder = name.split("/").slice(0, -1).join("/");
-        const require = p => requireFile(folder, p);
-        const fn = new Function("module", "exports", "require", item.module ?? item.text);
-        fn.call(module.exports, module, module.exports, require);
+      const folder = name.split("/").slice(0, -1).join("/");
+      const module = { exports: {} };
+      const record = { module, esm: item.esm };
+      cache.set(name, record);
+
+      function ready(path) {
+        const dep = requireFile(folder, path);
+        if (dep.pending) throw Error("use import() for asynchronous module " + path);
+        return dep;
       }
-      return module.exports;
+      const require = p => ready(p).module.exports;
+      require.namespace = p => namespace(ready(p));
+      require.import = async p => {
+        const dep = requireFile(folder, p);
+        await dep.pending;
+        return namespace(dep);
+      };
+      require.meta = Object.freeze({ url: "plugin://events/" + name.split("/").map(encodeURIComponent).join("/") });
+      require.export = (key, get) => Object.defineProperty(module.exports, key, { get, enumerable: true });
+      require.exportAll = ns => {
+        for (const key of Object.keys(ns)) {
+          if (key !== "default" && !own(module.exports, key)) require.export(key, () => ns[key]);
+        }
+      };
+      function evaluate() {
+        if (name.endsWith(".json")) {
+          module.exports = parse(item.text);
+          return;
+        }
+        if (!/\.[cm]?js$/.test(name)) throw Error("expected a JavaScript or JSON module");
+        const Factory = item.async ? AsyncFunction : Function;
+        const code = (item.esm ? '"use strict";\n' : "") + (item.module ?? item.text);
+        const fn = new Factory("module", "exports", "require", code);
+        const result = fn.call(item.esm ? undefined : module.exports, module, module.exports, require);
+        if (item.async) return result;
+      }
+      // A synchronous CommonJS require must stay synchronous. Only pause the
+      // loader for a module graph that actually contains top-level await.
+      try {
+        let pending;
+        for (const path of item.dependencies || []) {
+          const preload = () => requireFile(folder, path).pending;
+          pending = pending ? pending.then(preload) : preload();
+        }
+        pending = pending ? pending.then(evaluate) : evaluate();
+        if (pending) record.pending = pending.then(() => { record.pending = undefined; });
+      } catch (error) {
+        cache.delete(name);
+        throw error;
+      }
+      return record;
     }
-    const mod = requireFile("", "./" + entry);
+    const root = requireFile("", "./" + entry);
+    await root.pending;
+    const mod = root.module.exports;
     handler = mod.default ?? mod;
     if (typeof handler.id !== "string" || typeof handler.compile !== "function")
       throw Error("expected a JavaScript event with id and compile");

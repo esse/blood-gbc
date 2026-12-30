@@ -102,7 +102,12 @@ class Plugins:
                 continue
             if path.name in ("plugin.json", "blood-gbc.json"):
                 files[rel.parent].append(path)
-            elif len(parts) > 2 and path.parent.name == "events" and path.match("event*.js"):
+            elif (
+                len(parts) > 2
+                and path.parent.name == "events"
+                and path.name.startswith("event")
+                and path.suffix in (".js", ".cjs", ".mjs")
+            ):
                 files[rel.parent.parent].append(path)
             elif "engine" in parts[1:-1]:
                 start = parts.index("engine", 1)

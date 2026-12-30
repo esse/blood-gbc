@@ -183,6 +183,79 @@ def test_no_host_binding_and_separate_realms(tmp_path):
         assert runtime.read_event(two).expand({}, {})[0]["command"] == "EVENT_DEC_VALUE"
 
 
+def test_async_module_graph_and_dynamic_import_in_cartridge(tmp_path):
+    source = embedded(
+        tmp_path, scene={"script": [command("AWARD"), command("AWARD"), command("MORE")]}
+    )
+    folder = tmp_path / "plugins/Stars/events"
+    write(folder / "points.json", {"values": [3, 5]})
+    write(
+        folder / "lib/values.mjs",
+        """
+        export const { values: [base, bonus] } = (await import("../points.json")).default;
+        export let times = 0;
+        export function increment() { ++times; }
+        export const origin = import.meta.url;
+        """,
+    )
+    write(folder / "lib/index.mjs", 'export * from "./values.mjs";')
+    write(folder / "barrel.js", 'export * as tools from "./lib";')
+    write(
+        folder / "eventAward.mjs",
+        """
+        const sum = tools.base + tools.bonus;
+        import { tools } from "./barrel";
+        export const id = "EVENT_AWARD";
+        export async function compile(input, h) {
+          const mod = await import("./lib/" + "values.mjs");
+          if (mod.origin !== "plugin://events/lib/values.mjs") throw Error("wrong url");
+          if (mod !== await import("./lib/../lib/values")) throw Error("module reloaded");
+          tools.increment();
+          h.variableAdd("0", sum + tools.times);
+        }
+        """,
+    )
+    write(
+        folder / "eventMore.cjs",
+        """
+        module.exports = { id: "EVENT_MORE", async compile(input, h) {
+          const { default: data } = await import("./points.json");
+          h.variableAdd("0", data.values[0]);
+        }};
+        """,
+    )
+    port = tmp_path / "port"
+    report = import_project(source, port, strict=True, javascript=True)
+    assert set(report["plugins"]["Stars"]["events"]) == {"EVENT_AWARD", "EVENT_MORE"}
+    rom = build(port, tmp_path / "modules.gbc", "MODULES", banked=True)
+
+    def verify(press):
+        assert press(5)[5] == 9 + 10 + 3
+
+    run_controller(rom, verify)
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        ('await import("../outside.js");', "leaves"),
+        ('await import("node:fs");', "unsupported JavaScript module"),
+        ('await import("./missing");', "missing JavaScript module"),
+        ('await Promise.reject(new Error("broken dependency"));', "broken dependency"),
+        ("await new Promise(() => {});", "did not settle"),
+        ("await Promise.resolve(); for (;;) {}", "interrupted|timed out"),
+    ],
+)
+def test_async_imports_obey_worker_limits(tmp_path, source, error):
+    write(tmp_path / "dependency.mjs", source)
+    entry = write(
+        tmp_path / "eventBroken.js",
+        'import "./dependency.mjs"; export default { id: "EVENT_BROKEN", compile() {} };',
+    )
+    with JavaScript() as runtime, pytest.raises(PluginError, match=error):
+        runtime.read_event(entry)
+
+
 def test_local_files_cannot_follow_a_link_outside_event_folder(tmp_path):
     folder = tmp_path / "events"
     name = event(folder, 'h.variableInc("0");')
