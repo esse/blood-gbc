@@ -130,12 +130,20 @@ gbc_effect:
     jr nz, .play
     xor a
     ld [wMusicPan], a
+IF DEF(PARALLAX)
+    ldh a, [$ff0f]
+    res 0, a
+ENDC
     ldh [$ff0f], a
     ld a, $80
     ldh [$ff26], a
     ld a, $77
     ldh [$ff24], a
     ld a, 1
+IF DEF(PARALLAX)
+    ld a, [$ffff]
+    set 0, a
+ENDC
     ld [$ffff], a
 .play:
     ld a, [wArgs + 3]

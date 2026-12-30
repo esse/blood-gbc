@@ -33,6 +33,10 @@ ENDC
     xor a
     ldh [$ff26], a
     ld [wMusicCues], a
+IF DEF(PARALLAX)
+    ldh a, [$ff0f]
+    res 0, a
+ENDC
     ldh [$ff0f], a
     ld a, $80
     ldh [$ff26], a
@@ -43,6 +47,10 @@ ENDC
     ld a, 1
     ld [wMusicActive], a
     ld [wMusicDelay], a
+IF DEF(PARALLAX)
+    ld a, [$ffff]
+    set 0, a
+ENDC
     ld [$ffff], a
     ei
     ret
@@ -103,7 +111,7 @@ gbc_music_stop:
     di
     xor a
     ld [wMusicCues], a
-IF DEF(EFFECTS)
+IF DEF(EFFECTS) || DEF(PARALLAX)
     call MusicEnd
     ei
     ret
@@ -120,8 +128,12 @@ IF DEF(EFFECTS)
 MusicPowerOff:
     xor a
 ENDC
-    ld [$ffff], a
     ldh [$ff26], a
+IF DEF(PARALLAX)
+    ld a, [$ffff]
+    and 2
+ENDC
+    ld [$ffff], a
     ret
 
 MusicInterrupt:

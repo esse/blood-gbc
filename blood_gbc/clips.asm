@@ -113,7 +113,12 @@ gbc_sound_play:
     res 2, a
     ldh [$ff0f], a
     call ClipTimerOn
+IF DEF(PARALLAX)
+    ld a, [$ffff]
+    or 5
+ELSE
     ld a, 5
+ENDC
     ld [$ffff], a
     ei
     ret
@@ -225,6 +230,15 @@ ClipInterrupt:
     jr nz, .done
     push bc
     push de
+IF DEF(PARALLAX)
+    ; A wave packet can span several scanlines. Let STAT preempt the
+    ; decoder without allowing nested bank switches or another timer.
+    ld a, [$ffff]
+    push af
+    and 2
+    ld [$ffff], a
+    ei
+ENDC
 IF DEF(BANKED)
     ld a, [wBank]
     ld c, a
@@ -237,6 +251,22 @@ ENDC
 IF DEF(BANKED)
     pop bc
     call SelectBank
+ENDC
+IF DEF(PARALLAX)
+    di
+    pop af
+    ld b, a
+    ld a, [wClipDelay]
+    or a
+    jr nz, .restore
+    res 2, b
+    ld a, [wMusicActive]
+    or a
+    jr nz, .restore
+    res 0, b
+.restore:
+    ld a, b
+    ld [$ffff], a
 ENDC
     pop de
     pop bc

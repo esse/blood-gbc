@@ -1,4 +1,4 @@
-; Resident in bank 0. Only timed audio enables VBlank interrupts.
+; Resident in bank 0. Audio and scanline interrupts are optional.
 DEF rP1   EQU $ff00
 DEF rLCDC EQU $ff40
 DEF rSTAT EQU $ff41
@@ -56,6 +56,10 @@ Start:
     ld [$ffff], a
     ldh [$ff0f], a
     ldh [$ff26], a
+IF DEF(PARALLAX)
+    ldh [hBandStage], a
+    ldh [rSTAT], a
+ENDC
 IF DEF(SOUND_CLIPS)
     ; WaitBlank may run before the first WRAM clear.
     ldh [$ff07], a
@@ -140,6 +144,10 @@ Trap:
     ; Restore the blank tile and font even if a game replaced every glyph.
     call gbc_silence
     call gbc_screen_off
+IF DEF(PARALLAX)
+    xor a
+    ldh [hBandStage], a
+ENDC
     ld a, 1
     ldh [rVBK], a
     ld hl, $9800
@@ -234,27 +242,30 @@ hDMA: ds DmaEnd - DmaCode
 POPS
 
 WaitBlank:
-IF DEF(SOUND_CLIPS)
-    ; Leave the timer running while waiting for the next refresh. Mask only
-    ; VBlank until the caller has published OAM or turned the LCD off.
-    ld a, [wClipDelay]
-    or a
+IF DEF(SOUND_CLIPS) || DEF(PARALLAX)
+    ; Leave the timer and scanline interrupt running until the next refresh.
+    ; Mask VBlank until the caller has published OAM or disabled the LCD.
+    ld a, [$ffff]
+    and 6
     jr z, .scan
-    ld a, 4
     ld [$ffff], a
     ei
     call .scan
     di
+IF DEF(MUSIC)
     ld a, [wMusicActive]
     or a
+IF DEF(EFFECTS)
     jr nz, .enable
     ld a, [wEffectFrames]
     or a
+ENDC
     ret z
 .enable:
     ld a, [$ffff]
     set 0, a
     ld [$ffff], a
+ENDC
     ret
 ENDC
 .scan:
@@ -271,13 +282,16 @@ gbc_screen_off:
     ldh a, [rLCDC]
     bit 7, a
     ret z
-IF DEF(MUSIC)
+IF DEF(MUSIC) || DEF(PARALLAX)
     di
 ENDC
     call WaitBlank
     xor a
     ldh [rLCDC], a
-IF DEF(MUSIC)
+IF DEF(PARALLAX)
+    call BandOff
+ENDC
+IF DEF(MUSIC) || DEF(PARALLAX)
     ei
 ENDC
     ret
@@ -311,14 +325,14 @@ IF DEF(SOUND_CLIPS)
 ENDC
     pop af
     ld [$ffff], a
-IF DEF(MUSIC)
+IF DEF(MUSIC) || DEF(PARALLAX)
     ei
 ENDC
     ret
 ENDC
 
 gbc_present:
-IF DEF(MUSIC)
+IF DEF(MUSIC) || DEF(PARALLAX)
     ; Publish OAM, scroll and window first. The pending VBlank interrupt
     ; services the APU immediately afterwards, even on a busy display frame.
     di
@@ -327,10 +341,14 @@ ENDC
     bit 7, a
     call nz, WaitBlank
     call hDMA
+IF DEF(PARALLAX)
+    call BandPublish
+ELSE
     ld a, [wScrollX]
     ldh [rSCX], a
     ld a, [wScrollY]
     ldh [rSCY], a
+ENDC
 IF DEF(SCENES)
     ld a, 7
     ldh [$ff4b], a
@@ -347,7 +365,7 @@ ENDC
     ldh [rLCDC], a
     ld hl, wFrames
     inc [hl]
-IF DEF(MUSIC)
+IF DEF(MUSIC) || DEF(PARALLAX)
     jr nz, .done
 ELSE
     ret nz
@@ -355,7 +373,7 @@ ENDC
     inc hl
     inc [hl]
 .done:
-IF DEF(MUSIC)
+IF DEF(MUSIC) || DEF(PARALLAX)
     ei
 ENDC
     ret
@@ -411,18 +429,28 @@ gbc_write:
 
 ; Access immediately in mode 0/1, or while LCD is off.
 MACRO WAIT_VRAM
+IF DEF(PARALLAX)
+    ; Allow LYC to interrupt the polling loop, never the successful
+    ; mode check and its immediately following VRAM access.
+    jr .check\@
+.wait\@:
+    ei
+    nop
+.check\@:
+    di
+ELSE
 IF DEF(SOUND_CLIPS)
-    ; A timer interrupt between a STAT check and its write could land in mode 3.
     di
 ENDC
 .wait\@:
+ENDC
     ldh a, [rSTAT]
     and 2
     jr nz, .wait\@
 ENDM
 
 MACRO END_VRAM
-IF DEF(SOUND_CLIPS)
+IF DEF(SOUND_CLIPS) || DEF(PARALLAX)
     ei
 ENDC
 ENDM

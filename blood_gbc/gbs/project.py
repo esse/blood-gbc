@@ -201,6 +201,7 @@ class Project:
     input_events: bool = False
     updates: bool = False
     travel: bool = False
+    parallax: bool = False
     script_words: int = 0
     animation_slots: int = 0
     run_animation: bool = False
@@ -364,8 +365,8 @@ def load(path: Path) -> Project:
             mode = "TOPDOWN"
         scene["mode"] = mode
         project.modes.add(mode)
-        if scene.get("parallax"):
-            project.warn(f"{label}: parallax is not imported")
+        if scene.get("parallax") is not None:
+            project.parallax |= bool(objects(scene["parallax"], "parallax"))
         for kind in ("actor", "trigger"):
             members = objects(scene.get(kind + "s", []), label + " " + kind + "s")
             ids = set()

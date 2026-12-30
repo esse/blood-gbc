@@ -91,6 +91,8 @@ def main_module(project):
     fields.extend(animations.fields(project))
     fields.extend(actors.fields(project, count))
     fields.extend((f"bound_{edge}", "u8", 0) for edge in camera.EDGES)
+    if project.parallax:
+        fields.extend((f"layer_{key}", "u8", 0) for key in ("x0", "x1", "x2", "y"))
     if n := project.script_words:
         fields.append(("arguments", f"[i16; {n}]", f"[0; {n}]"))
     fields.extend(shots.fields(project, count))
@@ -182,6 +184,7 @@ class Room:
         self.graphics = Graphics(project, self.scene)
         self.bg = self.graphics.bg
         self.bounds = camera.bounds(self.scene, self.bg.width, self.bg.height)
+        self.layers = camera.layers(self.scene)
         self.events = Events(project, self.scene, self.graphics.ui)
         self.functions = []
         self.bodies = {name: [] for name, _, _ in DISPATCH}
@@ -199,6 +202,11 @@ class Room:
         w, h = self.bg.width, self.bg.height
         rows = max(1, 2048 // w)
         paint, collision = self.bodies["paint"], self.bodies["collision"]
+        extra = ", shift: u8" if self.layers else ""
+        args = ", shift" if self.layers else ""
+        dest = "y + shift" if self.layers else "y"
+        if self.layers:
+            paint = []
         for band, y in enumerate(range(0, h, rows)):
             end = min(y + rows, h)
             pairs = self.bg.pairs[2 * y * w : 2 * end * w]
@@ -206,22 +214,22 @@ class Room:
             self.functions.append(
                 function(
                     f"band_{band}",
-                    "x: u8, y: u8, w: u8, h: u8",
+                    "x: u8, y: u8, w: u8, h: u8" + extra,
                     [
                         f"let offset = {offset}",
-                        f"gbc.Console.blit(x, y, w, h, {w}, offset, {byte_literal(pairs)})",
+                        f"gbc.Console.blit(x, {dest}, w, h, {w}, offset, {byte_literal(pairs)})",
                     ],
                 )
             )
             if y == 0 and end == h:
-                paint.append("band_0(x, y, w, h)")
+                paint.append(f"band_0(x, y, w, h{args})")
             else:
                 paint.extend(
                     [
                         f"if y < {end} && y + h > {y} {{",
                         f"    let first = if y > {y} {{ y }} else {{ {y}u8 }}",
                         f"    let last = if y + h < {end} {{ y + h }} else {{ {end}u8 }}",
-                        f"    band_{band}(x, first, w, last - first)",
+                        f"    band_{band}(x, first, w, last - first{args})",
                         "}",
                     ]
                 )
@@ -240,6 +248,15 @@ class Room:
                 )
                 collision.append(f"if y >= {y} && y < {end} {{ return walls_{band}(x, y) }}")
         collision.append("0")
+        if self.layers:
+            self.functions.append(
+                function("paint_layer", "x: u8, y: u8, w: u8, h: u8" + extra, paint)
+            )
+            self.functions.extend(camera.renderer(self.layers, w, h))
+            self.bodies["setup"].append("g.layer_y = 255")
+            self.bodies["scene_draw"].append("layers(mut g, cx, cy)")
+        elif self.project.parallax:
+            self.bodies["setup"].append("gbc.Console.parallax(0, 0, 0, 0, 0)")
 
     def sprite(self, item, frames, name, player=False, dynamic=False):
         poses = tuple(frames if player else frames[:4])

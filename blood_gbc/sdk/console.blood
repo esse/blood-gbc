@@ -18,6 +18,8 @@ pub extern service Console {
     fn double_speed() = "gbc_double_speed"
     fn buttons() -> u8 = "gbc_buttons"
     fn scroll(x: u8, y: u8) = "gbc_scroll"
+    /// Place splits at multiples of eight pixels. Zero omits a split.
+    fn parallax(first_y: u8, top_x: u8, second_y: u8, middle_x: u8, top_y: u8) = "gbc_parallax"
     fn bg_color(index: u8, color: u16) = "gbc_bg_color"
     fn obj_color(index: u8, color: u16) = "gbc_obj_color"
     fn tiles(first: u8, data: [u8]) = "gbc_tiles"

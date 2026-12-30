@@ -42,6 +42,7 @@ ABI = {
     "gbc_double_speed": "void ()",
     "gbc_screen_off": "void ()",
     "gbc_buttons": "i8 ()",
+    "gbc_parallax": "void (i8, i8, i8, i8, i8)",
     "gbc_scroll": "void (i8, i8)",
     "gbc_bg_color": "void (i8, i16)",
     "gbc_obj_color": "void (i8, i16)",
@@ -116,6 +117,7 @@ class Lowering(Asm):
         self.literals = {}
         self.scenes = False
         self.double_speed = False
+        self.parallax = False
         self.music = False
         self.effects = False
         self.tracks = {}
@@ -363,6 +365,7 @@ class Lowering(Asm):
             generate_heap(self, operation, out, [self.value(arg) for arg in args])
         elif name in ABI:
             self.scenes |= name in SCENE_ABI
+            self.parallax |= name == "gbc_parallax"
             self.double_speed |= name == "gbc_double_speed"
             self.music |= name in MUSIC_ABI
             self.effects |= name in ("gbc_effect", "gbc_sound_play")
@@ -564,6 +567,10 @@ def emit_program(module, functions, layout, banked) -> str:
     runtime = Path(__file__).with_name("runtime.asm").read_text()
     if asm.double_speed:
         runtime = "DEF DOUBLE_SPEED EQU 1\n" + runtime
+    if asm.parallax:
+        runtime = (
+            "DEF PARALLAX EQU 1\n" + runtime + Path(__file__).with_name("parallax.asm").read_text()
+        )
     if asm.music:
         runtime = "DEF MUSIC EQU 1\n" + runtime + Path(__file__).with_name("music.asm").read_text()
     if asm.effects:

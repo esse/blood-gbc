@@ -426,7 +426,12 @@ def configure(source, project):
         )
     # Travel and a larger set of actors require more work between VBlanks
     # even in an otherwise tile-based project.
-    fast = moving or project.travel or any(len(scene["actors"]) > 3 for scene in project.scenes)
+    fast = (
+        moving
+        or project.parallax
+        or project.travel
+        or any(len(scene["actors"]) > 3 for scene in project.scenes)
+    )
     step_speed = """let phase = 0u8
     while phase < 8 {
         phase += STEP"""
