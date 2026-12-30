@@ -3,7 +3,7 @@
 import struct
 
 
-def uge(rows, *, speed=6, version=6, macro=False, timer=False, title="SOUND CHECK"):
+def uge(rows, *, speed=6, version=6, macro=False, timer=False, title="SOUND CHECK", waves=None):
     data = bytearray()
 
     def word(value):
@@ -37,8 +37,10 @@ def uge(rows, *, speed=6, version=6, macro=False, timer=False, title="SOUND CHEC
                 data.extend(struct.pack("<IIIIB", 36 + n % 3, 0, 1 if n == 2 else 0, 0, 0))
         else:
             data.extend(bytes(12 + (6 if version >= 4 else 0)))
-    for _ in range(16):
-        data.extend(bytes(range(16)) + bytes(range(15, -1, -1)))
+    for i in range(16):
+        wave = (waves or {}).get(i, bytes(range(16)) + bytes(range(15, -1, -1)))
+        assert len(wave) == 32
+        data.extend(wave)
         if version < 3:
             data.append(0)
     word(speed)
