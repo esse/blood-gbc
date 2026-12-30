@@ -29,6 +29,56 @@ class Builtin(dict):
     """Prevent a helper from calling the plugin that overrides its event ID."""
 
 
+class Label:
+    """A label belongs to one expansion. Editor data cannot forge it."""
+
+
+@dataclass(frozen=True)
+class Jump:
+    target: Label
+
+
+def structure_loops(events, depth=0):
+    """Recognize balanced back edges, including the editor's counted-loop idiom."""
+    if depth > 24:
+        raise PluginError("plugin loop nesting exceeds 24 levels")
+    result, labels = [], []
+    for event in events:
+        if isinstance(event, Label):
+            labels.append((event, len(result)))
+            continue
+        if isinstance(event, Jump):
+            if not labels or labels[-1][0] is not event.target:
+                raise PluginError("unstructured plugin jump")
+            _, start = labels.pop()
+            body = result[start:]
+            result[start:] = [Builtin(command="EVENT_LOOP", args={}, children={"true": body})]
+            continue
+        if isinstance(event, Builtin):
+            paths = event["children"]
+            yes = paths.get("true")
+            if (
+                labels
+                and labels[-1][1] == len(result)
+                and event["command"] == "EVENT_IF"
+                and not paths.get("false")
+                and yes
+                and isinstance(yes[-1], Jump)
+                and yes[-1].target is labels[-1][0]
+            ):
+                labels.pop()
+                event["command"] = "EVENT_LOOP_WHILE"
+                paths["true"] = yes[:-1]
+            for key, path in paths.items():
+                if not isinstance(path, list):
+                    raise PluginError("expected an event list")
+                paths[key] = structure_loops(path, depth + 1)
+        result.append(event)
+    if labels:
+        raise PluginError("unpaired plugin loop label")
+    return result
+
+
 def children(node):
     return [child for child in node.named_children if child.type != "comment"]
 
@@ -256,18 +306,41 @@ class Expansion:
         self.env = {"undefined": UNDEFINED, "Math": MATH}
         self.actor = "$self$"
         self.events = []
+        self.labels = set()
         self.remaining = 4096
 
     def emit(self, cmd, branches=None, **args):
         args = {k: v for k, v in args.items() if v is not UNDEFINED}
         self.events.append(Builtin(command="EVENT_" + cmd, args=args, children=branches or {}))
 
+    def path(self, value):
+        if not isinstance(value, Node):
+            if not isinstance(value, list):
+                raise PluginError("expected an event list or a branch callback")
+            return value
+        if children(field(value, "parameters")) or value.children[0].type == "async":
+            raise PluginError("expected a synchronous callback without parameters")
+        # A helper builds the branch once. The cartridge evaluates the
+        # condition each time through it. Keep outer bindings read-only.
+        saved = self.env, self.actor, self.events
+        self.env = {k: v.value if isinstance(v, Local) else v for k, v in self.env.items()}
+        self.events = []
+        try:
+            body = field(value, "body")
+            if body.type == "statement_block":
+                self.statement(body)
+            else:
+                self.expression(body)
+            return self.events
+        finally:
+            self.env, self.actor, self.events = saved
+
     def call(self, name, args):
         def arg(i, default=UNDEFINED):
             return args[i] if i < len(args) and args[i] is not UNDEFINED else default
 
         def paths(i):
-            return {"true": arg(i, []), "false": arg(i + 1, [])}
+            return {"true": self.path(arg(i, [])), "false": self.path(arg(i + 1, []))}
 
         if name in SIMPLE:
             command, names = SIMPLE[name]
@@ -318,6 +391,26 @@ class Expansion:
             self.emit(
                 "TEXT", text=arg(0, " "), avatarId=arg(1), closeWhen=arg(12), closeButton=arg(13)
             )
+        elif name == "getNextLabel":
+            return Label()
+        elif name in ("labelDefine", "labelGoto"):
+            label = arg(0)
+            if not isinstance(label, Label) or len(args) != 1:
+                raise PluginError("expected a local plugin label")
+            if name == "labelDefine":
+                if label in self.labels:
+                    raise PluginError("duplicate plugin loop label")
+                self.labels.add(label)
+                self.events.append(label)
+            elif label not in self.labels:
+                raise PluginError("unsupported forward plugin jump")
+            else:
+                self.events.append(Jump(label))
+        elif name == "variablesScriptValueOperation":
+            op = arg(1)
+            if op not in (".ADD", ".SUB", ".MUL", ".DIV", ".MOD"):
+                raise PluginError("unsupported variable operation")
+            self.emit("VARIABLE_MATH", vectorX=arg(0), value=arg(2), operation=op[1:].lower())
         elif name == "variableAdd":
             self.emit("VARIABLE_MATH", vectorX=arg(0), value=arg(1), operation="add")
         elif name == "variableCopy":
@@ -367,6 +460,17 @@ class Expansion:
                 operator=ops[comparison],
                 otherActorId=arg(3),
             )
+        elif name == "whileScriptValue":
+            self.emit("LOOP_WHILE", {"true": self.path(arg(1, []))}, condition=arg(0))
+        elif name == "ifVariableCompareScriptValue":
+            op = arg(1)
+            if op not in (".EQ", ".NE", ".GT", ".LT", ".GTE", ".LTE"):
+                raise PluginError("unsupported variable comparison")
+            var = arg(0)
+            if not isinstance(var, dict):
+                var = {"type": "variable", "value": var}
+            condition = {"type": op[1:].lower(), "valueA": var, "valueB": arg(2)}
+            self.emit("IF", paths(3), condition=condition)
         elif name == "ifScriptValue":
             self.emit("IF", paths(1), condition=arg(0))
         elif name == "ifInput":
@@ -551,7 +655,16 @@ class Expansion:
                     raise PluginError(f"shadowed plugin conversion {name}")
                 return convert(name, [expr(n) for n in children(field(node, "arguments"))])
             helper = expr(callee)
-            args = [expr(n) for n in children(field(node, "arguments"))]
+            args = []
+            for n in children(field(node, "arguments")):
+                if (
+                    n.type == "arrow_function"
+                    and isinstance(helper, Helper)
+                    and (helper.name.startswith("if") or helper.name == "whileScriptValue")
+                ):
+                    args.append(n)
+                else:
+                    args.append(expr(n))
             if isinstance(helper, MathCall):
                 return helper.apply(args)
             if isinstance(helper, ListSearch):
@@ -689,7 +802,7 @@ class Event:
                 run.statement(body)
             else:
                 run.expression(body)
-            return run.events
+            return structure_loops(run.events) if run.labels else run.events
         except BreakSwitch as err:
             raise PluginError("break outside a plugin switch") from err
         except (ValueError, TypeError, ArithmeticError, RecursionError) as err:

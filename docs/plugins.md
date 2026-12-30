@@ -35,8 +35,9 @@ An event can also inspect `helpers.entityType` (scene, actor or trigger), `helpe
 
 | Purpose | Supported helpers |
 | --- | --- |
-| Dialogue, script flow and input | `textDialogue`, `waitScriptValue`, `wait` (frames), `compileEvents`, `callScript`, `scriptEnd`, `inputAwait`, `inputScriptSet`, `inputScriptRemove`, `ifInput`, `ifScriptValue`, `ifVariableTrue`, `ifVariableFalse` |
-| Variables | `variableSetToValue`, `variableSetToScriptValue`, `variableCopy`, `variableInc`, `variableDec`, `variableAdd` |
+| Dialogue, script flow and input | `textDialogue`, `waitScriptValue`, `wait` (frames), `compileEvents`, `callScript`, `scriptEnd`, `inputAwait`, `inputScriptSet`, `inputScriptRemove`, `ifInput`, `ifScriptValue`, `ifVariableTrue`, `ifVariableFalse`, `ifVariableCompareScriptValue` |
+| Script loops | `whileScriptValue`, `getNextLabel`, `labelDefine`, `labelGoto` |
+| Variables | `variableSetToValue`, `variableSetToScriptValue`, `variableCopy`, `variableInc`, `variableDec`, `variableAdd`, `variablesScriptValueOperation` |
 | Actor selection and movement | `actorSetActive`, `actorSetById`, `actorActivate`, `actorDeactivate`, `actorInvoke`, `actorGetPosition`, `actorSetPosition`, `actorSetPositionToScriptValues`, `actorSetPositionRelativeByScriptValues`, `actorMoveToScriptValues`, `actorMoveRelativeByScriptValues`, `actorPush`, `actorSetMovementSpeed`, `actorSetCollisions`, `playerBounce` |
 | Actor conditions | `ifActorAtPositionByScriptValues`, `ifActorDirectionScriptValue`, `ifActorRelativeToActor`, `ifActorDistanceScriptValueFromActor` |
 | Poses and updates | `actorGetDirection`, `actorSetDirection`, `actorSetDirectionToScriptValue`, `actorSetState`, `actorSetFrame`, `actorSetFrameToScriptValue`, `actorSetAnimate`, `actorSetAnimationSpeed`, `actorShow`, `actorHide`, `actorStartUpdate`, `actorStopUpdate` |
@@ -47,7 +48,18 @@ An event can also inspect `helpers.entityType` (scene, actor or trigger), `helpe
 
 Pass a [loaded slot number](scene-engines.md#actors-and-projectiles) or a reference from `getProjectileIndex` as the first argument of a launch helper. The reference supports an availability check such as `index < 0`. Use a numeric slot when the game needs to replace a definition at runtime.
 
-An unsupported helper, file access or unsupported JavaScript construct in the selected code path rejects that invocation before its helper calls are emitted. Editor labels and unused declarations are ignored. Raw VM instructions, imported functions, arbitrary function calls, writes to objects or nonlocal bindings, loops and dynamic code are outside this subset. Each module is limited to 256 KiB. Each expansion has a budget of 4,096 translation steps, and the normal 24-level and 16,384-event limits apply to generated scripts.
+Conditional helpers and `whileScriptValue` accept child event lists or inline, synchronous arrow functions with no parameters. The translator reads each branch once. The cartridge evaluates the condition at runtime. Within a branch callback you can read outer bindings and declare local variables.
+
+```js
+h.whileScriptValue(input.condition, () => {
+  h.compileEvents(input.true || []);
+  h.variableDec(input.counter);
+});
+```
+
+Local labels can form [structured script loops](gb-studio.md#scripts-and-timing). Define a fresh `getNextLabel()` result at the start of the body and use `labelGoto` on that label at the end. The translator also recognizes a label immediately followed by a condition whose true branch ends in the matching jump and whose false branch is empty. Named, forward, crossed and unpaired jumps are rejected.
+
+An unsupported helper, file access or unsupported JavaScript construct in the selected code path rejects that invocation before its helper calls are emitted. Editor labels and unused declarations are ignored. Raw VM instructions, imported functions, arbitrary function calls, writes to objects or nonlocal bindings, JavaScript loops and dynamic code are outside this subset. Each module is limited to 256 KiB. Each expansion has a budget of 4,096 translation steps, and the normal 24-level and 16,384-event limits apply to generated scripts.
 
 ## Custom scene types and event adapters
 

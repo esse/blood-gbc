@@ -11,10 +11,12 @@ from . import actors, animations, camera, fades, history, scripts, shots, states
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
-from .source import function
+from .source import function, indent
 
 COMPARE = {"eq": "==", "ne": "!=", "lt": "<", "gt": ">", "lte": "<=", "gte": ">="}
 ARITHMETIC = {"add": "+", "sub": "-", "mul": "*", "band": "&", "bor": "|", "bxor": "^"}
+UPDATES = {"add": "+", "sub": "-", "mul": "*", "div": "/", "mod": "%"}
+LOOP_UPDATES = {op + "=": op for op in UPDATES.values()}
 FIELD = "\x80" * 6  # A signed 16-bit decimal value needs at most six columns.
 BUTTONS = ("right", "left", "up", "down", "a", "b", "select", "start")
 
@@ -50,6 +52,16 @@ def scalar(value):
 
 class Unsupported(Exception):
     """Report one unrepresentable command without executing any of its children."""
+
+
+def update(lhs, op, rhs, *, loop=False):
+    if op in ("/", "%"):
+        # Widen before signed division so -32768 / -1 wraps to -32768.
+        assign = f"{lhs} = ({lhs}.to_i32() {op} ({rhs}).to_i32()).to_i16()"
+        if loop:
+            return [f"if {rhs} == 0 {{ break }}", assign]
+        return [f"if {rhs} != 0 {{ {assign} }}"]
+    return [f"{lhs} = {lhs} {op} {rhs}"]
 
 
 def button_indexes(args, default=("a", "b")):
@@ -125,6 +137,7 @@ class Events:
         self.palette_edits = {}
         self.camera_controls = False
         self.count = 0
+        self.skipped = 0
         self.pages = 0
 
     def warn(self, text):
@@ -472,6 +485,52 @@ class Events:
             body.append(f"g.override_keys &= {255 ^ mask}")
         return body
 
+    def loop(self, cmd, args, children, depth):
+        prefix, step = [], []
+        if cmd == "EVENT_LOOP_FOR":
+            comparison = args.get("comparison", "<=")
+            operation = args.get("operation", "+=")
+            if (
+                comparison not in COMPARE.values()
+                or not isinstance(operation, str)
+                or operation not in LOOP_UPDATES
+            ):
+                raise Unsupported("invalid loop comparison or step")
+            var = self.variable(args.get("variable"))
+            prefix.append(f"{var} = {self.expr(args.get('from', 0))}")
+            condition = f"{var} {comparison} {self.expr(args.get('to', 10))}"
+            step = update(var, LOOP_UPDATES[operation], self.expr(args.get("value", 1)), loop=True)
+        elif cmd == "EVENT_LOOP_WHILE":
+            condition = self.condition("EVENT_IF", args)
+        else:
+            condition = "!g.next"
+
+        # Leave a path for input and animation even in a loop without waits.
+        # Short arithmetic loops can finish within the current frame.
+        clock, budget = f"tick_{self.count}", f"budget_{self.count}"
+        skipped = self.skipped
+        body = self.block(children.get("true", []), depth + 1)
+        if self.skipped != skipped:
+            raise Unsupported("incomplete loop body could lose its exit")
+        if body[-1:] != ["return"]:
+            body.extend(step)
+            if cmd == "EVENT_LOOP":
+                body.insert(0, f"let {clock} = g.tick")
+                body.append(f"if g.tick == {clock} {{ game.idle(mut g) }}")
+            else:
+                prefix.extend([f"let {budget} = 0u8", f"let {clock} = g.tick"])
+                body.extend(
+                    [
+                        f"{budget} += 1",
+                        f"if {budget} == 64 {{",
+                        f"    if g.tick == {clock} {{ game.idle(mut g) }}",
+                        f"    {clock} = g.tick",
+                        f"    {budget} = 0",
+                        "}",
+                    ]
+                )
+        return [*prefix, f"while {condition} {{", *indent(body), "}"]
+
     def command(self, cmd, args, children, depth):
         if cmd == "EVENT_COMMENT":
             return []
@@ -479,6 +538,8 @@ class Events:
             return ["return"]
         if cmd == "EVENT_GROUP":
             return self.block(children.get("true", []), depth + 1)
+        if cmd in ("EVENT_LOOP", "EVENT_LOOP_FOR", "EVENT_LOOP_WHILE"):
+            return self.loop(cmd, args, children, depth)
         if cmd == "EVENT_TEXT":
             return self.dialogue(args)
         if cmd in ("EVENT_MENU", "EVENT_CHOICE"):
@@ -638,13 +699,9 @@ class Events:
                 rhs = self.expr(args.get("value", 0))
             if op == "set":
                 return [f"{lhs} = {rhs}"]
-            operators = {"add": "+", "sub": "-", "mul": "*", "div": "/", "mod": "%"}
-            if op not in operators:
+            if op not in UPDATES:
                 raise Unsupported(f"unknown operator {op!r}")
-            update = f"{lhs} = {lhs} {operators[op]} {rhs}"
-            if op in ("div", "mod"):
-                return [f"if {rhs} != 0 {{ {update} }}"]
-            return [update]
+            return update(lhs, UPDATES[op], rhs)
         if cmd in (
             "EVENT_SET_TRUE",
             "EVENT_SET_FALSE",
@@ -705,6 +762,7 @@ class Events:
                 else:
                     body.extend(self.command(cmd, args, children, depth))
             except (Unsupported, PluginError) as exc:
+                self.skipped += 1
                 self.warn(f"skipped {cmd} ({exc})" if str(exc) != cmd else f"skipped {cmd}")
             if body and body[-1] == "return":
                 break
