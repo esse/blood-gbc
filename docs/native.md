@@ -58,9 +58,10 @@ The check compares it against a fresh compile using the installed compiler.
 
 * Place up to 128 translation units in `native/src` with extensions `.c` or `.s`.
   Include headers from `native/include`. The compiler supplies [blood.h](../blood_gbc/native/blood.h).
-  All functions share one selected 16 KiB ROM bank starting at `$4000`.
-  The build removes numeric bank pragmas, maps ASxxxx `_CODE_n` areas to `_CODE`,
-  and defines `BANKED` and `NONBANKED` as empty. Use ordinary SM83 calls within the bank.
+  Each active controller and the shared functions must fit in a 16 KiB ROM
+  bank starting at `$4000`. The build removes numeric bank pragmas, maps
+  ASxxxx `_CODE_n` areas to their assigned segment and defines `BANKED` and
+  `NONBANKED` as empty. Use ordinary SM83 calls within the selected bank.
 * Implement `void blood_dispatch(void)`. The entry byte, pointers and lengths are
   transient. Use `blood_state_len` and `blood_variable_count` to check word indexes.
   Declare minimum lengths in `native/interface.json`, for example
@@ -73,9 +74,51 @@ The check compares it against a fresh compile using the installed compiler.
   and bank-switch overhead. A changed guard traps with code `0A` on return.
   This detects some overruns. It cannot recover from arbitrary stack corruption.
   Blood frames, the heap and recursive locals share the remaining WRAM.
-* Use a single image per game. Keep interrupt state, bank registers, WRAM
+* Use one linked engine image per game. Keep interrupt state, bank registers, WRAM
   bank 1 and the stack intact. The bridge restores the caller's ROM mapping.
   There is no C startup, C heap, background thread or host callback.
+
+## Controller banks
+
+The importer assigns private controller sources to scenes. One SDCC link
+determines the shared code size and each controller’s footprint. A second
+link places the largest controllers first and fills the remaining space with
+smaller controllers. An engine that fits in one bank still works on a flat
+cartridge. For multiple banks, pass `--mbc5`.
+
+The [generated directory](../blood_gbc/native/image.py) stores the common
+prefix once. RGBDS repeats that prefix in each engine bank. The dispatcher
+selects a bank from the scene ID or the owner of a native event before
+calling C, then restores the caller's mapping. The initializers and writable
+globals have a single set of addresses across all banks. An engine can use
+up to 64 banks. The `bank_bytes` report lists actual sizes including repeated
+code. The `scene_banks` and `event_banks` indexes are local to this list.
+RGBLINK assigns physical cartridge bank numbers at build time.
+
+For hand-written engines, the following `native/interface.json` places two
+controllers into separate segments. The low byte of `blood_state[4]` selects
+the scene. All other source units, including `blood_dispatch`, stay shared.
+
+```json
+{
+  "state_words": 5,
+  "variable_words": 1,
+  "selector_word": 4,
+  "controllers": [
+    {"sources": ["src/flight.c"], "scenes": [0, 2]},
+    {"sources": ["src/dock.c"], "scenes": [1]}
+  ],
+  "events": {"refuel": 2}
+}
+```
+
+Here, entry 2 selects the bank defining `refuel` even if it belongs to a
+different scene. Make sure a custom dispatcher calls the corresponding
+function for the chosen scene or event. A private controller cannot directly
+call another bank's private code. Move shared functions and read-only tables
+into a common source file. Do not retain pointers to private ROM data across
+calls. The build checks direct references between controller object files.
+It cannot validate calls through function pointers or a custom dispatcher.
 
 ## Import a GB Studio engine plugin
 
@@ -227,11 +270,14 @@ with SDCC and all three emulators installed, run the following command.
 
 ```sh
 .venv/bin/python tests/check_gbvm.py /path/to/gbvm/src/states
+.venv/bin/python tests/check_gbvm.py /path/to/gbvm/src/states --combined
 ```
 
-The check builds a separate cartridge for each supplied controller. It uses
-original test rooms to check logo input, wall collisions, cursor clicks,
-autoscroll, adventure movement and platform jumps. It does not certify every
+The first command builds a separate cartridge for each controller.
+The second command puts all six on one cartridge and drives the route
+through scene changes back to the title. Original test rooms exercise
+logo input, wall collisions, cursor clicks, autoscroll, adventure movement
+and platform jumps. It does not certify every
 feature flag or combination. Native extensions requiring additional GBDK
 libraries, custom interrupt handlers, arbitrary VM bytecode, parallel scripts,
 exact GBVM object layouts or unimplemented engine APIs need adaptation.

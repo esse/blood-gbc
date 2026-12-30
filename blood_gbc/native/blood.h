@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-// The entire engine executes within one selected ROM bank.
+// Each call runs within the selected controller bank and its shared prefix.
 #define BANKED
 #define NONBANKED
 #define OLDCALL __sdcccall(0)

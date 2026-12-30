@@ -191,11 +191,26 @@ def prepare(project, engine: Path | None):
     ):
         if reserved in output:
             raise CompileError(f"reserved native engine file {reserved}")
-    return Engine(project, tree, selected, output, controllers, (metadata, *specs))
+    # A source used by several scene types must be callable in each bank.
+    # Only the units private to one controller can be overlaid.
+    banks = []
+    if len(controllers) > 1:
+        for key in controllers:
+            shared = set().union(*(groups.get(k, set()) for k in controllers if k != key))
+            private = sorted(groups.get(key, set()).intersection(units) - shared - extras)
+            if private:
+                scenes = [
+                    i
+                    for i, scene in enumerate(project.scenes)
+                    if scene.get("type", "TOPDOWN") == key
+                ]
+                banks.append({"sources": private, "scenes": scenes})
+    return Engine(project, tree, selected, output, controllers, (metadata, *specs), banks)
 
 
 class Engine:
-    def __init__(self, project, tree, selected, sources, controllers, manifests):
+    def __init__(self, project, tree, selected, sources, controllers, manifests, banks):
+        self.banks = banks
         self.fields = Fields(project, sources, controllers, manifests)
         self.tree, self.selected, self.sources = tree, selected, sources
         self.controllers = controllers
@@ -430,6 +445,8 @@ class Engine:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text)
         spec = {"state_words": self.words, "variable_words": len(project.variables)}
+        if self.banks:
+            spec.update(selector_word=4, controllers=self.banks, events=self.events)
         (native / "interface.json").write_text(json.dumps(spec, indent=2) + "\n")
         report = generate(stage)
         for warning in report["warnings"]:

@@ -70,6 +70,8 @@ See [audio conversion](music.md) for packet validation, loop behavior and channe
 
 ROM-only programs use one flat 32 KiB image. With `--mbc5`, RGBLINK packs an independent ROMX section for each function and its non-escaping data. **A function and its private data must fit together in 16 KiB.** Shared literals, the runtime and arithmetic helpers must fit in fixed bank 0. Split large functions or large art loads across functions if the linker runs out of space.
 
+[Native controllers](native.md#controller-banks) use separate ROMX sections fixed at `$4000`. They share initialized data and the private native stack. The scene and native event tables resolve full bank numbers at link time.
+
 `BankCall` in the fixed bank saves the current mapping on the hardware stack, selects both parts of the nine-bit bank number, invokes the target and restores the old mapping before the caller resumes. The cartridge uses [MBC5 + RAM + battery](https://gbdev.io/pandocs/MBC5.html) and four 8 KiB RAM banks. Each save access enables RAM, selects a bank and disables RAM afterwards. RGBFIX pads the ROM to a supported power-of-two size. The bank-switching tests use a 128 KiB ROM with four functions in distinct ROMX banks. A second test pins the innermost callee to bank 511 of an 8 MiB image to exercise the high bank bit on both call and return.
 
 ## Debugging

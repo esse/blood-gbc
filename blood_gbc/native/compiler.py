@@ -6,12 +6,13 @@ import json
 import re
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from .. import CompileError
 from ..driver import tool
 from ..storage import FRAME_BASE
+from .banks import Layout
 from .image import CONTROL, ROM, Image
 
 HERE = Path(__file__).parent
@@ -32,7 +33,11 @@ class Build:
     def report(self):
         return {
             "files": self.files,
-            "code_bytes": len(self.image.code),
+            "code_bytes": sum(map(len, self.image.banks())),
+            "bank_bytes": list(map(len, self.image.banks())),
+            "common_bytes": self.image.common,
+            "scene_banks": list(self.image.routes),
+            "event_banks": {str(i): bank - 1 for i, bank in enumerate(self.image.entries) if bank},
             "data_bytes": self.image.ram - CONTROL,
             "initialized_bytes": self.image.count,
             "startup": ROM + self.image.startup if self.image.startup else None,
@@ -53,11 +58,9 @@ pub fn invoke(entry: u8, mut state: [i16], mut variables: [i16]) needs {{ gbc.Co
 """
 
 
-def parse_hex(text: str) -> bytes:
-    """Read, checksum and place loadable Intel HEX records in the engine bank."""
-    bank = bytearray(ROM)
-    used = bytearray(ROM)
-    end = 0
+def records(text):
+    """Decode and checksum ASlink's linear or segmented Intel HEX records."""
+    base = 0
     eof = False
     for line in text.splitlines():
         try:
@@ -72,26 +75,44 @@ def parse_hex(text: str) -> bytes:
         kind = record[3]
         if kind == 1 and not addr and not record[0]:
             eof = True
-        elif kind in (2, 4) and record[0] == 2 and not addr and record[4:6] == b"\0\0":
-            continue
-        elif kind == 0:
-            start = addr - ROM
-            stop = start + record[0]
-            if not 0 <= start < stop <= ROM:
-                raise CompileError("native code exceeds one 16 KiB bank at $4000")
-            if any(used[start:stop]):
-                raise CompileError("overlapping native Intel HEX records")
-            used[start:stop] = b"\1" * record[0]
-            bank[start:stop] = record[4:-1]
-            end = max(end, stop)
+        elif kind in (2, 4) and record[0] == 2 and not addr:
+            base = int.from_bytes(record[4:6], "big") << (4 if kind == 2 else 16)
+        elif kind == 0 and record[0]:
+            yield base + addr, record[4:-1]
         else:
             raise CompileError("unsupported address or record in native Intel HEX output")
-    if not eof or not end:
+    if not eof:
         raise CompileError("incomplete native Intel HEX output")
-    return bytes(bank[:end])
 
 
-def link_image(code: bytes, mapping: str, fields: int, variables: int):
+def parse_banks(text, layout):
+    limits = layout.lengths or [ROM]
+    images = [bytearray(n) for n in limits]
+    used = [bytearray(n) for n in limits]
+    ends = [0] * len(limits)
+    for address, payload in records(text):
+        index, start = divmod(address - ROM, ROM)
+        stop = start + len(payload)
+        if not 0 <= index < len(limits) or stop > limits[index]:
+            raise CompileError("native code exceeds one 16 KiB bank at $4000")
+        if index and start < layout.common:
+            raise CompileError("native controller overlaps the shared code")
+        if any(used[index][start:stop]):
+            raise CompileError("overlapping native Intel HEX records")
+        used[index][start:stop] = b"\1" * len(payload)
+        images[index][start:stop] = payload
+        ends[index] = max(ends[index], stop)
+    if not all(ends):
+        raise CompileError("incomplete native Intel HEX output")
+    overlays = tuple(bytes(b[layout.common :]) for b in images[1:])
+    return bytes(images[0][: ends[0]]), overlays
+
+
+def parse_hex(text: str) -> bytes:
+    return parse_banks(text, Layout(0))[0]
+
+
+def link_image(code, mapping, fields, variables, layout, overlays):
     symbols = {key: int(value, 16) for value, key in SYMBOL.findall(mapping)}
     allowed = {
         "CODE",
@@ -105,6 +126,7 @@ def link_image(code: bytes, mapping: str, fields: int, variables: int):
         "BSS",
         "HEAP",
     }
+    allowed.update(layout.names)
     for key, size in symbols.items():
         if key.startswith("l__") and size and key[3:] not in allowed:
             raise CompileError(f"unsupported native linker area {key[3:]}")
@@ -139,7 +161,10 @@ def link_image(code: bytes, mapping: str, fields: int, variables: int):
         for key, value in sorted(symbols.items())
         if key.startswith("_") and not key.startswith("__")
     }
-    return Image(code, entry, ram, fields, variables, src, dst, count, startup), public
+    bank_fields = (layout.common, layout.selector, layout.selectors(), overlays) if overlays else ()
+    return Image(
+        code, entry, ram, fields, variables, src, dst, count, startup, *bank_fields
+    ), public
 
 
 def check_path(name: str):
@@ -177,12 +202,21 @@ def read_tree(root: Path) -> dict[str, str]:
     return sources
 
 
-def compile_engine(sources: dict[str, str], *, fields: int = 1, variables: int = 1) -> Build:
+def compile_engine(
+    sources: dict[str, str],
+    *,
+    fields: int = 1,
+    variables: int = 1,
+    groups=None,
+    selector=0,
+    events=None,
+) -> Build:
     files = sorted(n for n in sources if n.startswith("src/") and n.endswith((".c", ".s")))
     if not 1 <= len(files) <= 128:
         raise CompileError("expected 1..128 native .c or .s files under native/src")
     if not all(type(n) is int and 1 <= n <= 0xE00 for n in (fields, variables)):
         raise CompileError("invalid native interface size")
+    layout = Layout.read([] if groups is None else groups, selector, files, fields)
     warnings = []
     with tempfile.TemporaryDirectory(prefix="blood-sm83-") as tmp:
         work = Path(tmp)
@@ -216,7 +250,8 @@ def compile_engine(sources: dict[str, str], *, fields: int = 1, variables: int =
             if name.endswith((".c", ".h")):
                 text = BANK.sub("", text)
             elif name.endswith(".s"):
-                text = re.sub(r"(?m)^(\s*\.area\s+)_CODE_\d+\b", r"\1_CODE", text)
+                area = layout.files.get(name, "CODE")
+                text = re.sub(r"(?m)^(\s*\.area\s+)_CODE(?:_\d+)?\b", rf"\1_{area}", text)
             target.write_text(text)
         for name in ("areas.s", "blood.h", "bridge.c"):
             (work / name).write_bytes((HERE / name).read_bytes())
@@ -236,6 +271,7 @@ def compile_engine(sources: dict[str, str], *, fields: int = 1, variables: int =
                     "sdcc",
                     "-msm83",
                     "--opt-code-size",
+                    *(["--codeseg", layout.files[name]] if name in layout.files else []),
                     "--max-allocs-per-node",
                     "200",
                     *include,
@@ -245,22 +281,38 @@ def compile_engine(sources: dict[str, str], *, fields: int = 1, variables: int =
                     obj,
                 )
             objects.append(obj)
-        run(
-            "sdcc",
-            "-msm83",
-            "--no-std-crt0",
-            "--code-loc",
-            hex(ROM),
-            "--data-loc",
-            hex(DATA),
-            "--out-fmt-ihx",
-            "-Wl-w",
-            "-o",
-            "engine.ihx",
-            *objects,
-        )
-        code = parse_hex((work / "engine.ihx").read_text())
-        image, symbols = link_image(code, (work / "engine.map").read_text(), fields, variables)
+
+        def link(placements):
+            run(
+                "sdcc",
+                "-msm83",
+                "--no-std-crt0",
+                "--code-loc",
+                hex(ROM),
+                "--data-loc",
+                hex(DATA),
+                "--out-fmt-ihx",
+                "-Wl-w",
+                *placements,
+                "-o",
+                "engine.ihx",
+                *objects,
+            )
+            return (work / "engine.map").read_text()
+
+        placements = []
+        if layout.names:
+            probe = link(layout.probe())
+            placements = layout.place({k: int(v, 16) for v, k in SYMBOL.findall(probe)})
+        mapping = link(placements)
+        code, overlays = parse_banks((work / "engine.ihx").read_text(), layout)
+        image, symbols = link_image(code, mapping, fields, variables, layout, overlays)
+        if overlays:
+            for index, name in enumerate(files, 1):
+                if name in layout.files:
+                    layout.check_references(name, (work / f"unit{index}.rel").read_text(), symbols)
+            entries = layout.event_banks({} if events is None else events, symbols)
+            image = replace(image, entries=entries)
         return Build(image, symbols, files, warnings)
 
 
@@ -278,6 +330,9 @@ def generate(directory: Path, *, check: bool = False) -> dict:
         read_tree(native),
         fields=spec.get("state_words", 1),
         variables=spec.get("variable_words", 1),
+        groups=spec.get("controllers", []),
+        selector=spec.get("selector_word", 0),
+        events=spec.get("events", {}),
     )
     output = directory / "engine_code.blood"
     text = result.module()

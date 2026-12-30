@@ -658,9 +658,6 @@ def emit_program(module, functions, layout, banked) -> str:
         runtime = (
             asm.native.defines() + runtime + Path(__file__).with_name("native.asm").read_text()
         )
-        bank = "ROMX" if banked else "ROM0"
-        asm.lines.append(f'SECTION "Native engine", {bank}[$4000]')
-        asm.label("NativeCode")
-        asm.lines.extend(data_lines(asm.native.code))
+        asm.native.emit(asm, banked)
     memory = memory_sections(frames, heap=asm.heap, native_size=asm.native.ram if asm.native else 0)
     return "\n".join([*memory, runtime, *asm.lines, ""])
