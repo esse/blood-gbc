@@ -284,7 +284,7 @@ class Project:
         return image
 
 
-def load(path: Path) -> Project:
+def load(path: Path, *, runtime=None) -> Project:
     from .plugins import Plugins
 
     if path.is_dir():
@@ -337,7 +337,7 @@ def load(path: Path) -> Project:
             if parent not in folders:
                 raise CompileError(f"orphaned {kind} resource {items[0].get('id')!r}")
             folders[parent][kind + "s"] = sorted(items, key=order)
-    plugins = Plugins(root, resources)
+    plugins = Plugins(root, resources, runtime=runtime)
     scenes = sorted(resources["scene"], key=order)
     if not 1 <= len(scenes) <= 255:
         raise CompileError("expected 1..255 GB Studio scenes")

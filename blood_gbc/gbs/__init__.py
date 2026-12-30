@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 from .. import CompileError
@@ -11,20 +12,24 @@ from . import boxes, camera
 from .actors import module as actor_module
 from .emit import Room, main_module
 from .engines import controller_module
+from .js_runtime import JavaScript
 from .project import load
 from .shots import module as projectile_module
 
 
-def import_project(source: Path, destination: Path, *, strict=False) -> dict:
+def import_project(source: Path, destination: Path, *, strict=False, javascript=False) -> dict:
     if destination.exists() or destination.is_symlink():
         raise CompileError(f"refusing to overwrite {destination}; choose a new directory")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".import-") as tmp:
+    with (
+        tempfile.TemporaryDirectory(dir=destination.parent, prefix=".import-") as tmp,
+        JavaScript() if javascript else nullcontext() as runtime,
+    ):
         stage = Path(tmp) / "game"
         new_project(stage)
         where = source.name
         try:
-            project = load(source)
+            project = load(source, runtime=runtime)
             rooms = []
             for index, scene in enumerate(project.scenes):
                 where = scene["label"]

@@ -87,7 +87,7 @@ pyboy build/my-harbor.gbc
 
 The [import guide](docs/gb-studio.md) covers GB Studio 3 embedded projects and GB Studio 4 split resources. The [scene controllers](docs/scene-engines.md) support Top Down, Adventure, Platformer, Point and Click, Shoot ’Em Up and Logo. Review `import.json` for the selected engines, assets and warnings. Use `--strict` to stop on warnings.
 
-The importer reads [plugin asset packs and event modules](docs/plugins.md). It can translate a subset of JavaScript helpers without running plugin code. For a custom engine, supply a scene mapping and script hooks. Native engine patches and arbitrary GBVM still need a port.
+The importer reads [plugin asset packs and event modules](docs/plugins.md). It can translate common JavaScript helpers statically. For full JavaScript syntax, pass [`--javascript`](docs/plugins.md#run-javascript-during-import) to run event modules in QuickJS at import time. For a custom engine, supply a scene mapping and script hooks. Native engine patches and arbitrary GBVM still need a port.
 
 ## Add music and sound
 

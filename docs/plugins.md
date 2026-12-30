@@ -1,6 +1,6 @@
 # GB Studio plugins
 
-Run `blood-gbc import-gbs path/to/project.gbsproj port --strict` to check a project and produce editable Blood source. The importer looks under the project's [GB Studio plugins directory](https://www.gbstudio.dev/docs/extending-gbstudio/plugins/). It never installs dependencies, starts a JavaScript runtime, calls a build script, or compiles a plugin's C, assembly or GBVM. The generated package can be moved away from the original project.
+Run `blood-gbc import-gbs path/to/project.gbsproj port --strict` to check a project and produce editable Blood source. The importer looks under the project's [GB Studio plugins directory](https://www.gbstudio.dev/docs/extending-gbstudio/plugins/). By default it treats plugin files as data. Use the optional modes below only after reviewing the project. The generated package can be moved away from the original project.
 
 Check `port/import.json` for the plugin folders, versions, imported asset IDs, event implementations, scene mappings and warnings. Omit `--strict` to inspect a partial conversion. Unknown commands are skipped with a warning and an unknown scene type uses top-down movement. A malformed resource, an ambiguous ID or an escaping path stops the import in either mode.
 
@@ -9,6 +9,38 @@ Check `port/import.json` for the plugin folders, versions, imported asset IDs, e
 An asset pack can be nested, for example `plugins/studio/flight kit/backgrounds/dock.png`. Save the project in GB Studio so the corresponding `.png.gbsres` sidecar and scene references exist. The importer uses the actual relative asset path and the ID from the sidecar. In single-file projects a resource can instead specify `"plugin": "studio/flight kit"` and `"filename": "dock.png"`.
 
 The supported asset folders are `backgrounds`, `sprites`, `tilesets`, `music` and `sounds`. The usual [graphics limits](gb-studio.md) and [music and sound formats](music.md) apply. Palette, actor and trigger prefab and custom script resources can also live in plugins. Relative paths cannot contain parent references. Symlinks may not take the importer outside the project.
+
+## Run JavaScript during import
+
+Use the default static importer for projects you have not reviewed. For an event that computes fields, loads data, defines classes, iterates, or uses other JavaScript features, enable the [QuickJS worker](../blood_gbc/gbs/js_runtime.py) explicitly. `make setup` installs the runtime. When installing the Python package independently, include the `javascript` extra.
+
+```sh
+blood-gbc import-gbs samples/sky-relay relay --javascript --strict
+blood-gbc build samples/sky-relay/project.gbsproj --javascript --strict --mbc5 -o build/relay.gbc
+```
+
+The importer loads each handler once in its own JavaScript realm. Both CommonJS and common forms of ES imports and exports work. Relative modules and JSON are resolved inside the event directory. A handler can return a promise that settles through microtasks. Branch callbacks must finish synchronously. The JavaScript runs on the build machine during import. Its helper calls become Blood source. The generated game has no JavaScript dependency.
+
+For example, save a JSON array of numbers in `events/rewards.json` next to this `events/eventRewards.js` module.
+
+```js
+import { readJSON } from "plugin-api";
+const rewards = readJSON("rewards.json");
+export const id = "EVENT_REWARDS";
+export const fields = [{ key: "score", type: "variable", defaultValue: "0" }];
+
+export function compile(input, helpers) {
+  const values = rewards.filter(Number.isInteger);
+  const total = values.reduce((sum, item) => sum + item, 0);
+  helpers.variableAdd(input.score, total);
+}
+```
+
+The worker implements `plugin-api` methods `readJSON`, `readText`, and `readFile`. Binary reads return a `Uint8Array`. The localization helper returns its key. Files are snapshots of the event directory, excluding hidden files and `node_modules`. The worker exposes no shell, host callbacks, network API or Node.js runtime. Use trusted code. Resource limits reduce the impact of faulty plugins and do not provide operating-system isolation.
+
+Each directory can contain up to 512 files totaling 2 MiB. A module can use up to 256 KiB of source and 24 MiB of QuickJS memory. Execution has a CPU budget and a five-second worker deadline per request. A single event can issue up to 4,096 helper calls. Errors include the plugin or event name and discard the failed expansion. Use `--strict` to make any warning abort the import.
+
+Both translation modes share the helper interface below. The JavaScript worker also recognizes GB Studio's platformer and adventure state and callback sequences. Arbitrary access to GBVM internals is outside this interface.
 
 ## Event plugins
 
@@ -29,7 +61,7 @@ const compile = (input, helpers) => {
 module.exports = { id, fields, compile };
 ```
 
-The [translator](../blood_gbc/gbs/event_js.py) uses a JavaScript syntax tree. It translates a bounded subset of the [GB Studio event interface](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/project/loadScriptEventHandlers.ts). It reads literal field defaults, input properties and child scripts. Local declarations, object destructuring, arrays and objects, simple templates, arithmetic, comparisons, short-circuit logic, early return, `if` and `switch` can depend on the editor's input values. A local `let` binding may be reassigned. Simple scalar conversions use `Number`, `String` and `Boolean`. Numeric expressions can call `Math.abs`, `Math.ceil`, `Math.floor`, `Math.max`, `Math.min` and `Math.round`. The [Relay event](../samples/sky-relay/plugins/Relay/events/eventRelayPing.js) converts a pitch to a pulse period this way. Use a helper such as `ifScriptValue` to branch on a variable at cartridge runtime.
+The default [translator](../blood_gbc/gbs/event_js.py) uses a JavaScript syntax tree. It translates a bounded subset of the [GB Studio event interface](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/project/loadScriptEventHandlers.ts). It reads literal field defaults, input properties and child scripts. Local declarations, object destructuring, arrays and objects, simple templates, arithmetic, comparisons, short-circuit logic, early return, `if` and `switch` can depend on the editor's input values. A local `let` binding may be reassigned. Simple scalar conversions use `Number`, `String` and `Boolean`. Numeric expressions can call `Math.abs`, `Math.ceil`, `Math.floor`, `Math.max`, `Math.min` and `Math.round`. The [Relay event](../samples/sky-relay/plugins/Relay/events/eventRelayPing.js) converts a pitch to a pulse period this way. Use a helper such as `ifScriptValue` to branch on a variable at cartridge runtime.
 
 An event can also inspect `helpers.entityType` (scene, actor or trigger), `helpers.sceneIndex` (zero-based), `helpers.entity` and `helpers.scene`. The two objects expose only saved scalar metadata, when available. This includes `id`, `name`, `type`, `x`, `y`, `width`, `height`, `direction` and `spriteSheetId`. For a live position use an actor helper. Changing the active actor only affects the current expansion. `callScript(id, input)` accepts the same parameter object as a [reusable script](gb-studio.md#scripts-and-timing).
 
@@ -59,7 +91,7 @@ h.whileScriptValue(input.condition, () => {
 
 Local labels can form [structured script loops](gb-studio.md#scripts-and-timing). Define a fresh `getNextLabel()` result at the start of the body and use `labelGoto` on that label at the end. The translator also recognizes a label immediately followed by a condition whose true branch ends in the matching jump and whose false branch is empty. Named, forward, crossed and unpaired jumps are rejected.
 
-An unsupported helper, file access or unsupported JavaScript construct in the selected code path rejects that invocation before its helper calls are emitted. Editor labels and unused declarations are ignored. Raw VM instructions, imported functions, arbitrary function calls, writes to objects or nonlocal bindings, JavaScript loops and dynamic code are outside this subset. Each module is limited to 256 KiB. Each expansion has a budget of 4,096 translation steps, and the normal 24-level and 16,384-event limits apply to generated scripts.
+In the static translator an unsupported helper, file access or unsupported JavaScript construct in the selected code path rejects that invocation before its helper calls are emitted. Editor labels and unused declarations are ignored. Raw VM instructions, imported functions, arbitrary function calls, writes to objects or nonlocal bindings, JavaScript loops and dynamic code are outside this subset. Each module is limited to 256 KiB. Each expansion has a budget of 4,096 translation steps, and the normal 24-level and 16,384-event limits apply to generated scripts.
 
 ## Custom scene types and event adapters
 

@@ -1,0 +1,246 @@
+"""Opt-in JavaScript runs at import time. Only checked events enter the cartridge."""
+
+import json
+
+import pytest
+from conftest import run_controller
+from test_engines import command, on
+from test_import import embedded
+from test_plugins import write
+
+from blood_gbc import CompileError
+from blood_gbc.cli import main
+from blood_gbc.driver import build
+from blood_gbc.gbs import import_project
+from blood_gbc.gbs.event_js import Builtin, PluginError
+from blood_gbc.gbs.js_runtime import JavaScript
+
+
+def event(path, body, name="eventScore.js"):
+    return write(
+        path / name,
+        'module.exports = {id: "EVENT_SCORE", compile(input, h) {' + body + "}};",
+    )
+
+
+@pytest.fixture(scope="module")
+def cart(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("quickjs")
+    folder = tmp / "plugins/Stars/events"
+    # Compute field defaults and the event ID at module load time. Use
+    # mutable state and a branch callback during two different invocations.
+    write(
+        folder / "eventAward.js",
+        """
+        import { readJSON, readText, readFile, l10n } from "plugin-api";
+        import Bonus, { sum as total } from "./lib/prizes";
+        import * as names from "./names";
+        let invocation = 0;
+        export const id = ["EVENT", names.event.toUpperCase()].join("_");
+        export const fields = [{ type: "group", fields: [
+          {key: "award", type: "number", label: l10n("VALUE"),
+           defaultValue: readJSON("config.json").award},
+          {key: "success", type: "events"}
+        ]}];
+        export async function compile(input, h) {
+          const points = new Bonus(input.award);
+          const numbers = [...readText("./scores.txt").matchAll(/\\d+/g)].map(m => +m[0]);
+          const array = readFile("table.bin");
+          const score = await Promise.resolve(total(numbers) + points.value() + array[2]);
+          const step = ++invocation;
+          if (h.entityType !== "scene" || h.sceneIndex !== 0) throw Error("missing scope");
+          h.ifVariableTrue("1", () => {
+            h.variableAdd("0", step * score);
+            h.compileEvents(input.success);
+          }, () => h.variableDec("0"));
+        }
+        """,
+    )
+    write(folder / "names.js", 'exports.event = "award";')
+    write(folder / "lib/weights.json", [2, 4])
+    write(
+        folder / "lib/prizes.js",
+        """
+        const weights = require("./weights.json");
+        export default class Bonus {
+          #base;
+          constructor(base) { this.#base = base; }
+          value() { return this.#base * weights[0]; }
+        }
+        function add(xs) { return xs.reduce((a, b) => a + b, 0); }
+        export {add as sum};
+        """,
+    )
+    write(folder / "config.json", {"award": 4})
+    write(folder / "scores.txt", "a=3 b=2")
+    (folder / "table.bin").write_bytes(bytes([255, 0, 7]))
+    source = embedded(
+        tmp,
+        scene={
+            "script": [
+                command("SET_VALUE", variable="0", value=0),
+                command("SET_TRUE", variable="1"),
+                {
+                    **command("AWARD"),
+                    "children": {"success": [command("INC_VALUE", variable="0")]},
+                },
+                on("a", command("AWARD", award=1)),
+                on("b", command("SET_FALSE", variable="1")),
+            ]
+        },
+    )
+    with pytest.raises(CompileError):
+        import_project(source, tmp / "untrusted", strict=True)
+    port = tmp / "game"
+    report = import_project(source, port, strict=True, javascript=True)
+    assert report["plugins"]["Stars"]["events"] == {"EVENT_AWARD": "quickjs"}
+    (tmp / "plugins").rename(tmp / "away")
+    return build(port, tmp / "score.gbc", "QUICKJS", banked=True)
+
+
+def play(press):
+    assert press(5)[5] == 21
+    press(5, "a")
+    assert press(6)[5] == 49
+    press(5, "b")
+    press(6)
+    press(5, "a")
+    assert press(6)[5] == 48
+
+
+def test_javascript_cartridge(cart):
+    run_controller(cart, play)
+
+
+@pytest.mark.libretro
+def test_javascript_libretro(cart, core_path):
+    run_controller(cart, play, core_path)
+
+
+def test_cli_import_and_direct_build(tmp_path):
+    project = embedded(tmp_path, scene={"script": [command("SCORE")]})
+    folder = tmp_path / "plugins/API/events"
+    event(folder, 'for (let i=0; i<5; i++) h.variableAdd("0", i);')
+    port = tmp_path / "port"
+    rom = tmp_path / "play.gbc"
+    assert main(["import-gbs", str(project), str(port), "--javascript", "--strict"]) == 0
+    assert json.loads((port / "import.json").read_text())["warnings"] == []
+    assert main(["build", str(project), "-o", str(rom), "--javascript", "--strict"]) == 0
+    assert main(["build", str(port), "--javascript"]) == 1
+
+    def check(press):
+        assert press(5)[5] == 10
+
+    run_controller(rom, check)
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("for (;;) {}", "interrupted|timed out"),
+        ("function loop() { loop() } loop()", "stack"),
+        ("return new Promise(() => {});", "did not settle"),
+        ('throw Error("bad script")', "bad script"),
+        ('return Promise.reject("bad task")', "bad task"),
+        ('require("node:fs")', "unsupported JavaScript module"),
+        ('require("plugin-api").readText("../config")', "leaves"),
+        ('require("plugin-api").readJSON("/data.json")', "invalid plugin"),
+        ('h.variableSetToValue("1", Infinity)', "invalid numeric"),
+        ('for(let i=0; i<=4096; ++i) h.variableInc("0")', "limit exceeded"),
+        ('h.variableInc("0"); h.unknownOperation()', "unsupported event helper"),
+        ("h._stackPushConst(1)", "unbalanced"),
+        ("h._stackPop(2)", "invalid plugin stack"),
+        ('h._callNative("missing")', "unsupported native"),
+        ('h.ifInput("a", async () => {})', "synchronously"),
+        ('h.variableSetToValue("0", "x".repeat(1100000))', "oversized|memory"),
+    ],
+)
+def test_errors_are_diagnostic_and_atomic(tmp_path, body, reason):
+    project = embedded(tmp_path, scene={"script": [command("SCORE")]})
+    event(tmp_path / "plugins/A/events", body)
+    port = tmp_path / "port"
+    with pytest.raises(CompileError, match=reason):
+        import_project(project, port, strict=True, javascript=True)
+    assert not port.exists()
+
+
+def test_no_host_binding_and_separate_realms(tmp_path):
+    one = event(
+        tmp_path,
+        """
+        if ([typeof process,typeof fetch,typeof std,typeof Python].some(k=>k!=="undefined"))
+          throw Error("unexpected ambient API");
+        globalThis.leak = 7; h.variableInc("0");
+        """,
+    )
+    two = event(
+        tmp_path,
+        'if (globalThis.leak) throw Error("leak"); h.variableDec("0");',
+        "eventNext.js",
+    )
+    with JavaScript() as runtime:
+        assert runtime.read_event(one).expand({}, {})[0]["command"] == "EVENT_INC_VALUE"
+        assert runtime.read_event(two).expand({}, {})[0]["command"] == "EVENT_DEC_VALUE"
+
+
+def test_local_files_cannot_follow_a_link_outside_event_folder(tmp_path):
+    folder = tmp_path / "events"
+    name = event(folder, 'h.variableInc("0");')
+    write(tmp_path / "outside", "no")
+    (folder / "linked").symlink_to(tmp_path / "outside")
+    with JavaScript() as runtime, pytest.raises(PluginError, match="outside"):
+        runtime.read_event(name)
+
+
+def test_labels_projectiles_and_branch_actor(tmp_path):
+    path = event(
+        tmp_path,
+        """
+        const label = h.getNextLabel();
+        const bullet = h.getProjectileIndex("spark", "", 4);
+        h.actorSetActive("player");
+        h.labelDefine(label);
+        h.ifVariableTrue("0", () => {
+          h.actorSetActive("enemy");
+          if (bullet >= 0) h.launchProjectileInDirection(bullet, 1, 2, "left");
+        });
+        h.actorInvoke();
+        h.labelGoto(label);
+        """,
+    )
+    with JavaScript() as runtime:
+        (loop,) = runtime.read_event(path).expand({}, {})
+    assert isinstance(loop, Builtin) and loop["command"] == "EVENT_LOOP"
+    condition, invoke = loop["children"]["true"]
+    (shot,) = condition["children"]["true"]
+    assert shot["command"] == "EVENT_LAUNCH_PROJECTILE"
+    assert shot["args"]["spriteSheetId"] == "spark" and shot["args"]["actorId"] == "enemy"
+    assert invoke["args"]["actorId"] == "player"
+
+
+@pytest.mark.parametrize("kind", ["PLATFORM", "ADVENTURE"])
+def test_state_helpers_translate_private_callbacks(tmp_path, kind):
+    short = "plat" if kind == "PLATFORM" else "adv"
+    mode = "PLATFORMER" if kind == "PLATFORM" else kind
+    path = event(
+        tmp_path,
+        f"""
+        h._setConstMemInt8("{short}_next_state", "{kind}_GROUND_STATE");
+        const id = h._compileSubScript("state", input.body, "callback");
+        for (const arg of ["{kind}_GROUND_INIT", "___bank_" + id, "_" + id])
+          h._stackPushConst(arg);
+        h._callNative("{short}_callback_attach");
+        h._stackPop(3);
+        h._stackPushConst("{kind}_GROUND_INIT");
+        h._callNative("{short}_callback_detach");
+        h._stackPop(1);
+        """,
+    )
+    child = [command("INC_VALUE", variable="0")]
+    with JavaScript() as runtime:
+        state, attach, detach = runtime.read_event(path).expand({}, {"body": child})
+    assert state["command"] == f"EVENT_{mode}_STATE_SET" and state["args"]["state"] == "ground"
+    assert attach["command"] == f"EVENT_SET_{mode}_CALLBACK_SCRIPT"
+    assert attach["children"]["script"] == child
+    assert attach["args"]["event"] == detach["args"]["event"] == "groundStart"
+    assert detach["command"] == f"EVENT_REMOVE_{mode}_CALLBACK_SCRIPT"

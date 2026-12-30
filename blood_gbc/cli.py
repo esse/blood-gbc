@@ -60,6 +60,10 @@ def main(argv=None) -> int:
         "--strict", action="store_true", help="reject GB Studio import warnings"
     )
     compile_cmd.add_argument("--title", help="cartridge title, 1–15 ASCII characters")
+    for command in (importer, compile_cmd):
+        command.add_argument(
+            "--javascript", action="store_true", help="run GB Studio event plugins in QuickJS"
+        )
     args = parser.parse_args(argv)
     try:
         if args.command == "new":
@@ -70,7 +74,9 @@ def main(argv=None) -> int:
         elif args.command == "import-gbs":
             from .gbs import import_project
 
-            report = import_project(args.source, args.directory, strict=args.strict)
+            report = import_project(
+                args.source, args.directory, strict=args.strict, javascript=args.javascript
+            )
             for warning in report["warnings"]:
                 print(f"warning: {warning}", file=sys.stderr)
             print(
@@ -138,11 +144,15 @@ def main(argv=None) -> int:
 
                 with tempfile.TemporaryDirectory(prefix="blood-gbs-") as tmp:
                     imported = Path(tmp) / "game"
-                    report = import_project(project, imported, strict=args.strict)
+                    report = import_project(
+                        project, imported, strict=args.strict, javascript=args.javascript
+                    )
                     for warning in report["warnings"]:
                         print(f"warning: {warning}", file=sys.stderr)
                     build(imported, out, title, banked=args.mbc5)
             else:
+                if args.javascript:
+                    raise CompileError("--javascript applies only to .gbsproj input")
                 if args.strict:
                     raise CompileError("--strict applies only to .gbsproj input")
                 build(project, out, title, args.entry, from_ir=args.from_ir, banked=args.mbc5)

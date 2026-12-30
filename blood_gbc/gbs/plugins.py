@@ -1,4 +1,4 @@
-"""Discover GB Studio plugins and adapt their resources without running plugin code."""
+"""Discover GB Studio plugins and adapt their resources to cartridge events."""
 
 from __future__ import annotations
 
@@ -76,7 +76,8 @@ class Template:
 
 
 class Plugins:
-    def __init__(self, root: Path, resources):
+    def __init__(self, root: Path, resources, *, runtime=None):
+        self.runtime = runtime
         self.inventory = {}
         self.events = {}
         self.scenes = {}
@@ -176,13 +177,13 @@ class Plugins:
             if path.parent != directory / "events":
                 continue
             try:
-                event = read_event(path)
+                event = self.runtime.read_event(path) if self.runtime else read_event(path)
             except PluginError as err:
                 self.warnings.append(f"plugin {name}/{path.name}: {err}")
                 continue
             if record["events"].get(event.id) == "template":
                 continue
-            self.register(name, event.id, event, "javascript")
+            self.register(name, event.id, event, "quickjs" if self.runtime else "javascript")
 
     def register(self, name, key, handler, kind):
         if not isinstance(key, str) or not key or len(key) > 160:
