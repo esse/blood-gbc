@@ -17,6 +17,7 @@ from tree_sitter import Language, Node, Parser
 LANGUAGE = Language(tree_sitter_javascript.language())
 UNDEFINED = object()
 HELPERS = object()
+MATH = object()
 
 
 class PluginError(Exception):
@@ -90,6 +91,24 @@ class Helper:
 
 
 @dataclass(frozen=True)
+class MathCall:
+    name: str
+
+    def apply(self, args):
+        if not args or any(type(n) not in (float, int) or not abs(n) <= 2**53 - 1 for n in args):
+            raise PluginError(f"invalid numeric arguments for Math.{self.name}")
+        if self.name in ("min", "max"):
+            return min(args) if self.name == "min" else max(args)
+        if len(args) != 1:
+            raise PluginError(f"expected one argument for Math.{self.name}")
+        if self.name == "round":
+            # JavaScript resolves ties toward +infinity, even for negatives.
+            whole = math.floor(args[0])
+            return whole + int(args[0] - whole >= 0.5)
+        return {"abs": abs, "ceil": math.ceil, "floor": math.floor}[self.name](args[0])
+
+
+@dataclass(frozen=True)
 class ListSearch:
     items: list
     boolean: bool
@@ -128,7 +147,7 @@ SIMPLE = {
 class Expansion:
     def __init__(self, definitions):
         self.definitions = definitions
-        self.env = {"undefined": UNDEFINED}
+        self.env = {"undefined": UNDEFINED, "Math": MATH}
         self.actor = "$self$"
         self.events = []
         self.remaining = 4096
@@ -229,6 +248,8 @@ class Expansion:
 
     @staticmethod
     def member(value, key):
+        if value is MATH and key in ("round", "floor", "ceil", "abs", "min", "max"):
+            return MathCall(key)
         if value is HELPERS and isinstance(key, str):
             if key == "event":
                 # Subscript symbols are assigned locally by the Blood emitter.
@@ -326,6 +347,8 @@ class Expansion:
         if kind == "call_expression":
             helper = expr(field(node, "function"))
             args = [expr(n) for n in children(field(node, "arguments"))]
+            if isinstance(helper, MathCall):
+                return helper.apply(args)
             if isinstance(helper, ListSearch):
                 self.remaining -= len(helper.items)
                 if self.remaining < 0:

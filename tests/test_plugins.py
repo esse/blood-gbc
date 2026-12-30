@@ -337,3 +337,24 @@ def test_override_calls_builtin_and_preserves_channel_mask(tmp_path):
     import_project(project, tmp_path / "port", strict=True)
     room = (tmp_path / "port/room0.blood").read_text()
     assert room.count("gbc.Console.music_channels(10)") == 1
+
+
+def test_editor_math_is_static_and_bounded(tmp_path):
+    module = write(
+        tmp_path / "eventNumber.js",
+        """
+        module.exports = {id: "EVENT_NUMBER", compile(input, h) {
+            const lo = Math.min(input.a, Math.ceil(-1.5));
+            const hi = Math.max(input.b, Math.floor(2.5));
+            h.variableAdd("0", Math.abs(lo) + hi);
+            h.variableAdd("1", Math.round(input.a));
+        }};
+        """,
+    )
+    handler = read_event(module)
+    for a, b, values in ((-1.5, 3, [4.5, -1]), (0.49999999999999994, 1, [3, 0]), (1.5, 1, [3, 2])):
+        events = handler.expand({"a": a, "b": b}, {})
+        assert [event["args"]["value"] for event in events] == values
+    for value in (True, "2", 2**53):
+        with pytest.raises(PluginError, match="numeric arguments"):
+            handler.expand({"a": value, "b": 1}, {})
