@@ -71,6 +71,10 @@ pub extern service Console {
     /// MBC5 only. Offsets 0..32767 span four battery-backed RAM banks.
     fn save_read(offset: u16) -> u8 = "gbc_save_read"
     fn save_write(offset: u16, value: u8) = "gbc_save_write"
+    /// Blocks must stay inside one 8 KiB SRAM bank. Word slices live in WRAM.
+    fn save_read_words(offset: u16, mut values: [i16]) = "gbc_save_read_words"
+    fn save_write_words(offset: u16, mut values: [i16]) = "gbc_save_write_words"
+    fn save_crc16(offset: u16, bytes: u16) -> u16 = "gbc_save_crc16"
     /// Read and write the 256-byte diagnostic page, visible at $C100 in an emulator.
     fn read(index: u8) -> u8 = "gbc_read"
     fn write(index: u8, value: u8) = "gbc_write"

@@ -117,6 +117,8 @@ For direct sound register control, two short cues are also available.
 ### Saves and diagnostics
 
 * With `--mbc5`, `save_write(offset, value)` and `save_read(offset)` access 32 KiB of SRAM. The offset is a `u16` in 0–32767. Save RAM may contain arbitrary data on first boot. The [counter](../examples/counter/main.blood) validates a marker, version and a complementary byte. An emulator must flush its save file for data to survive closing the process.
+* `save_read_words(offset, mut values)` and `save_write_words(offset, mut values)` transfer a WRAM slice of signed 16-bit integers in little-endian order. The offset is measured in bytes. The entire transfer must fit in one 8 KiB SRAM bank. An invalid range traps with `06` before copying.
+* `save_crc16(offset, bytes)` computes CRC-16/CCITT-FALSE over one SRAM range using polynomial `0x1021`, initial value `0xFFFF` and no final XOR. It uses the same bank limit. A zero-length range returns `0xFFFF`.
 * `write(index, value)` and `read(index)` access the 256-byte diagnostic page at `$C100`. The page is cleared on startup and has no effect on a battery save. The [test harness](../tests/conftest.py) uses it to exchange inputs and results with PyBoy.
 
 A faulty parameter such as sprite 40 or a tile payload with an incomplete row produces a red `TRAP 06` screen. The [debugging table](backend.md#debugging) lists the other codes.

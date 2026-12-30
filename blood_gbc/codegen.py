@@ -66,6 +66,9 @@ ABI = {
     "gbc_hide": "void (i8)",
     "gbc_save_read": "i8 (i16)",
     "gbc_save_write": "void (i16, i8)",
+    "gbc_save_read_words": "void (i16, ptr, i32)",
+    "gbc_save_write_words": "void (i16, ptr, i32)",
+    "gbc_save_crc16": "i16 (i16, i16)",
     "gbc_read": "i8 (i8)",
     "gbc_write": "void (i8, i8)",
 }
@@ -668,6 +671,11 @@ def emit_program(module, functions, layout, banked) -> str:
         runtime += Path(__file__).with_name("strings.asm").read_text()
     if banked:
         runtime = "DEF BANKED EQU 1\n" + runtime + Path(__file__).with_name("mbc5.asm").read_text()
+        blocks = ("save_read_words", "save_write_words", "save_crc16")
+        used = [name for name in blocks if "gbc_" + name in asm.console_services]
+        if used:
+            flags = "".join(f"DEF USE_{name.upper()} EQU 1\n" for name in used)
+            runtime = flags + runtime + Path(__file__).with_name("save_blocks.asm").read_text()
     if asm.native:
         runtime = (
             asm.native.defines() + runtime + Path(__file__).with_name("native.asm").read_text()
