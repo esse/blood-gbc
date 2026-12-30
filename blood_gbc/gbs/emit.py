@@ -5,6 +5,7 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
+from . import engines
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -19,6 +20,8 @@ DISPATCH = [
     ("occupied", "mut g: World, x: u8, y: u8", "bool"),
     ("interact", "mut g: World, x: u8, y: u8", ""),
     ("triggers", "mut g: World, old_x: u8, old_y: u8", ""),
+    ("scroll_events", "mut g: World, old_x: u16, old_y: u16", ""),
+    ("scene_update", "mut g: World", ""),
 ]
 
 
@@ -62,7 +65,9 @@ def main_module(project):
     x, y = number(settings.get("startX", 9), "startX"), number(settings.get("startY", 9), "startY")
     facing = direction(settings.get("startDirection", "down"))
     speed = settings.get("startMoveSpeed", 1)
-    if speed not in (1, 2, 4, 8):
+    if "TOPDOWN" not in project.modes:
+        speed = 1  # Continuous controllers use their own fixed-point velocities.
+    elif speed not in (1, 2, 4, 8):
         project.warn("Player speed rounded to a whole-pixel step of 1, 2, 4 or 8")
         speed = min((1, 2, 4, 8), key=lambda s: abs(s - float(speed)))
     count = max(1, max(len(scene["actors"]) for scene in project.scenes))
@@ -87,11 +92,31 @@ def main_module(project):
         ("visible", f"[bool; {count}]", f"[false; {count}]"),
         ("vars", f"[i16; {variables}]", f"[0; {variables}]"),
     ]
+    fields.extend(engines.fields(project))
     for array in project.arrays.values():
         length = array["length"]
         fields.append((array["field"], f"[i16; {length}]", f"[0; {length}]"))
     music = ""
     handlers = ""
+    reset_input = ""
+    inputs = ""
+    if project.input_events:
+        fields.extend([("button_script", "[u8; 8]", "[0; 8]"), ("override_keys", "u8", 0)])
+        reset_input = (
+            "g.override_keys = 0\n                for i in 0..8 { g.button_script[i] = 0 }"
+        )
+        body = []
+        for i, (indexes, target) in enumerate(project.inputs, start=1):
+            test = " || ".join(
+                f"(pressed & {1 << key} != 0 && g.button_script[{key}] == {i})" for key in indexes
+            )
+            body.extend([f"if {test} {{", f"    {target}(mut g)", "    if g.next { return }", "}"])
+        handlers += "\n\n" + function("input_update", "mut g: World, pressed: u8", body)
+        inputs = """let allowed = g.override_keys ^ 255
+                if pressed != 0 { input_update(mut g, pressed) }
+                if g.next { continue }
+                keys &= allowed
+                pressed &= allowed"""
     if project.routines:
         fields.append(("routines", "[u8; 4]", "[0; 4]"))
         body = ["let pending = gbc.Console.music_cues()"]
@@ -104,11 +129,12 @@ def main_module(project):
                     "}",
                 ]
             )
-        handlers = "\n\n" + function("music_update", "mut g: World", body)
+        handlers += "\n\n" + function("music_update", "mut g: World", body)
         music = "music_update(mut g)\n                if g.next { continue }"
     declaration = "\n".join(
         [
             f"const STEP: u8 = {int(speed)}",
+            f"const INTERACT: u8 = {engines.button(project, 'INPUT_TOPDOWN_INTERACT')}",
             "",
             "pub struct World {",
             *[f"    {field}: {kind}," for field, kind, _ in fields],
@@ -123,10 +149,14 @@ def main_module(project):
         ]
     )
     source = (PACKAGE / "template/overworld.blood").read_text()
+    source = engines.configure(source, project)
     return (
         source.replace("// WORLD_DECLARATION", declaration)
         .replace("// WORLD_INITIALIZER", initial)
         .replace("// MUSIC_UPDATE", music)
+        .replace("// RESET_INPUT", reset_input)
+        .replace("// INPUT_SCRIPTS", inputs)
+        .replace("// SCENE_UPDATE", "if !g.next { scene_update(mut g) }" if project.updates else "")
         .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)) + handlers)
     )
 
@@ -137,12 +167,15 @@ def actor_position(item, axis):
     return value // 8 if pixels else value
 
 
-def intersects(trigger, width, height, x, y):
+def intersects(trigger, width, height, x, y, *, point=False, screen=False):
     x0 = number(trigger.get("x", 0), "trigger x", width - 1)
     y0 = number(trigger.get("y", 0), "trigger y", height - 1)
     x1 = x0 + number(trigger.get("width", 1), "trigger width", width - x0, 1)
     y1 = y0 + number(trigger.get("height", 1), "trigger height", height - y0, 1)
-    return f"({x} + 1 >= {x0} && {x} < {x1} && {y} >= {y0} && {y} < {y1})"
+    if screen:
+        return f"({x} + 160 > {8 * x0} && {x} < {8 * x1} && {y} + 144 > {8 * y0} && {y} < {8 * y1})"
+    right = x if point else f"{x} + 1"
+    return f"({right} >= {x0} && {x} < {x1} && {y} >= {y0} && {y} < {y1})"
 
 
 class Room:
@@ -157,6 +190,7 @@ class Room:
         self.bodies = {name: [] for name, _, _ in DISPATCH}
         self.slots = 0
         self.drawers = {}
+        self.hover = []
 
     def warn(self, message):
         self.project.warn(f"{self.scene['label']}: {message}")
@@ -299,20 +333,33 @@ class Room:
             or default_player
             or settings.get("playerSpriteSheetId")
         )
-        player = self.graphics.frames(key, settings.get("playerPaletteId"), player=True)
-        self.sprite({"animSpeed": settings.get("startAnimSpeed")}, player, "player", True)
+        if self.scene["mode"] != "LOGO":
+            player = self.graphics.frames(key, settings.get("playerPaletteId"), player=True)
+            self.sprite({"animSpeed": settings.get("startAnimSpeed")}, player, "player", True)
         draw = self.bodies["scene_draw"]
         draw.append("let first = 0u8")
         if self.slots:
+            pose = "if walking { g.facing + 4 } else { g.facing }"
+            states = self.project.asset("sprite", key).get("states", []) if key else []
+            animation = states[0].get("animationType") if states else None
+            if self.scene["mode"] == "PLATFORM" and animation == "platform_player":
+                pose = (
+                    "if g.climbing { 6u8 } else if !g.grounded { (g.facing & 1) + 2 } "
+                    "else if walking { (g.facing & 1) + 4 } else { g.facing & 1 }"
+                )
+            elif self.scene["mode"] == "POINTNCLICK" and animation == "cursor":
+                pose = "if hover(mut g, g.x, g.y) { 1u8 } else { 0u8 }"
             draw.extend(
                 [
                     "if g.player_visible {",
-                    "    let pose = if walking { g.facing + 4 } else { g.facing }",
+                    f"    let pose = {pose}",
                     "    first = player(first, x, y, pose, g.tick)",
                     "}",
                 ]
             )
         setup = self.bodies["setup"]
+        if self.project.modes != {"TOPDOWN"}:
+            setup.append(f"g.engine = {engines.MODES.index(self.scene['mode'])}")
         setup += [f"g.width = {self.bg.width}", f"g.height = {self.bg.height}"]
         for i, obj in enumerate(self.scene["actors"]):
             px, py = actor_position(obj, "x"), actor_position(obj, "y")
@@ -322,7 +369,7 @@ class Room:
                 self.warn(f"actor {i} snapped to the 8-pixel grid")
             if obj.get("persistent") or obj.get("collisionGroup") not in ("", None, "none"):
                 self.warn(f"actor {i} uses scene-local, button-driven interaction")
-            for prop in ("updateScript", "hit1Script", "hit2Script", "hit3Script"):
+            for prop in ("hit1Script", "hit2Script", "hit3Script"):
                 if obj.get(prop):
                     self.warn(f"actor {i} {prop} is not executed")
             x, y, facing = f"g.actor_x[{i}]", f"g.actor_y[{i}]", f"g.actor_dir[{i}]"
@@ -340,6 +387,9 @@ class Room:
             if name:
                 self.draw_actor(name, i, obj.get("isPinned"))
             self.bodies["start"] += self.events.script(obj, "startScript")
+            update = self.events.script(obj, "updateScript")
+            if update:
+                self.bodies["scene_update"].extend([f"if {visible} {{", *indent(update), "}"])
             if obj.get("isPinned"):
                 if obj.get("script"):
                     self.warn(f"pinned actor {i} has no collision or talk target")
@@ -348,6 +398,9 @@ class Room:
             self.bodies["occupied"].append(f"if {overlap} {{ return true }}")
             talk = self.events.script(obj)
             if talk:
+                if self.scene["mode"] == "POINTNCLICK":
+                    overlap = f"{visible} && (y == {y} || y + 1 == {y}) && x >= {x} && x <= {x} + 1"
+                    self.hover.append(f"if {overlap} {{ return true }}")
                 self.bodies["interact"].extend(
                     [f"if {overlap} {{", *indent(talk), "    return", "}"]
                 )
@@ -361,12 +414,35 @@ class Room:
             if self.scene.get(prop):
                 self.warn(f"{prop} is not executed")
         for trigger in self.scene["triggers"]:
-            new = intersects(trigger, self.bg.width, self.bg.height, "g.x", "g.y")
-            old = intersects(trigger, self.bg.width, self.bg.height, "old_x", "old_y")
+            screen = self.scene["mode"] == "SHMUP" and self.project.screen_triggers
+            x, y = ("g.view_x", "g.view_y") if screen else ("g.x", "g.y")
+            new = intersects(trigger, self.bg.width, self.bg.height, x, y, screen=screen)
+            old = intersects(
+                trigger, self.bg.width, self.bg.height, "old_x", "old_y", screen=screen
+            )
+            if self.scene["mode"] == "POINTNCLICK":
+                click = intersects(trigger, self.bg.width, self.bg.height, "x", "y", point=True)
+                script = self.events.script(trigger)
+                if script:
+                    self.hover.append(f"if {click} {{ return true }}")
+                    self.bodies["interact"].extend(
+                        [f"if {click} {{", *indent(script), "    return", "}"]
+                    )
+                if trigger.get("leaveScript"):
+                    self.warn("point-and-click triggers run their click script only")
+                continue
             for key, a, b in (("script", new, old), ("leaveScript", old, new)):
                 script = self.events.script(trigger, key)
                 if script:
-                    self.bodies["triggers"].extend([f"if {a} && !{b} {{", *indent(script), "}"])
+                    target = "scroll_events" if screen else "triggers"
+                    self.bodies[target].extend([f"if {a} && !{b} {{", *indent(script), "}"])
+        if self.scene["mode"] == "POINTNCLICK":
+            self.functions.append(
+                function("hover", "mut g: game.World, x: u8, y: u8", [*self.hover, "false"], "bool")
+            )
+        if self.bodies["scroll_events"]:
+            self.bodies["start"].append("scroll_events(mut g, 4096, 4096)")
+        self.project.updates |= bool(self.bodies["scene_update"])
         self.bodies["setup"].append("load_art()")
         self.functions.append(
             "\n".join(["fn load_art() needs { gbc.Console } {", *self.graphics.upload(), "}"])

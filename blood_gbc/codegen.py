@@ -37,6 +37,7 @@ ABI = {
     **MUSIC_ABI,
     **SCENE_ABI,
     "gbc_present": "void ()",
+    "gbc_double_speed": "void ()",
     "gbc_screen_off": "void ()",
     "gbc_buttons": "i8 ()",
     "gbc_scroll": "void (i8, i8)",
@@ -112,6 +113,7 @@ class Lowering(Asm):
         self.recursive = any(f.group is not None for f in frames.values())
         self.literals = {}
         self.scenes = False
+        self.double_speed = False
         self.music = False
         self.tracks = {}
         self.strings = False
@@ -357,6 +359,7 @@ class Lowering(Asm):
             generate_heap(self, operation, out, [self.value(arg) for arg in args])
         elif name in ABI:
             self.scenes |= name in SCENE_ABI
+            self.double_speed |= name == "gbc_double_speed"
             self.music |= name in MUSIC_ABI
             if name == "gbc_music_play":
                 self.play_track(*args)
@@ -545,6 +548,8 @@ def emit_program(module, functions, layout, banked) -> str:
     for data, label in asm.tracks.items():
         asm.lines.extend(stream.assemble(label, data, banked))
     runtime = Path(__file__).with_name("runtime.asm").read_text()
+    if asm.double_speed:
+        runtime = "DEF DOUBLE_SPEED EQU 1\n" + runtime
     if asm.music:
         runtime = "DEF MUSIC EQU 1\n" + runtime + Path(__file__).with_name("music.asm").read_text()
     if asm.scenes:

@@ -1,0 +1,246 @@
+"""Choose scene controllers and convert GB Studio engine fields to fixed-point values."""
+
+from __future__ import annotations
+
+from .. import CompileError
+from ..driver import PACKAGE
+from .project import MODES, number
+
+CONTROLLERS = {
+    "ADVENTURE": "adventure",
+    "PLATFORM": "platform",
+    "POINTNCLICK": "cursor",
+    "SHMUP": "shooter",
+}
+BUTTONS = ("RIGHT", "LEFT", "UP", "DOWN", "A", "B", "SELECT", "START")
+MOTION_FIELDS = [
+    ("fx", "i16", 0),
+    ("fy", "i16", 0),
+    ("vx", "i16", 0),
+    ("vy", "i16", 0),
+    ("view_x", "u16", 0),
+    ("view_y", "u16", 0),
+    ("moving", "bool", "false"),
+    ("grounded", "bool", "false"),
+    ("climbing", "bool", "false"),
+    ("drop", "u8", 0),
+    ("coyote", "u8", 0),
+    ("buffer", "u8", 0),
+    ("extra", "u8", 0),
+    ("phase", "u8", 0),
+]
+
+
+def fields(project):
+    if project.modes == {"TOPDOWN"}:
+        return []
+    result = [("engine", "u8", 0)]
+    if project.modes.intersection(CONTROLLERS):
+        result.extend(MOTION_FIELDS)
+    if "SHMUP" in project.modes:
+        result.append(("scroll_speed", "u8", scroll_speed(project)))
+    return result
+
+
+def scroll_speed(project):
+    return number(
+        project.engine_fields.get("shooter_scroll_speed", 32), "shooter_scroll_speed", 128
+    )
+
+
+def option(project, name, default, values):
+    value = project.engine_fields.get(name, default)
+    if value not in values:
+        raise CompileError(f"unsupported engine setting {name} = {value!r}")
+    return value
+
+
+def button(project, name, default="A"):
+    keys = ["INPUT_" + key for key in BUTTONS]
+    return 1 << keys.index(option(project, name, "INPUT_" + default, keys))
+
+
+def constants(project):
+    get = project.engine_fields.get
+    lines = [f"const {name}: u8 = {i}" for i, name in enumerate(MODES)]
+
+    def define(name, value, kind="u8"):
+        if isinstance(value, bool):
+            value, kind = str(value).lower(), "bool"
+        lines.append(f"const {name}: {kind} = {value}")
+
+    def flag(name, default=1):
+        value = get(name, default)
+        return value if isinstance(value, bool) else bool(number(value, name, 1))
+
+    def fixed(name, key, default):
+        # The platform and adventure engine store speeds as 1/4096 px/tick.
+        value = number(get(key, default), key, 32768)
+        define(name, max(int(value != 0), (value + 128) >> 8), "i16")
+
+    if "ADVENTURE" in project.modes:
+        for entry in (
+            ("ADV_SPEED", "adv_walk_vel", 4096),
+            ("ADV_ACCEL", "adv_walk_acc", 1024),
+            ("ADV_DRAG", "adv_dec", 1024),
+            ("ADV_RUN_SPEED", "adv_run_vel", 6144),
+            ("ADV_RUN_ACCEL", "adv_run_acc", 512),
+        ):
+            fixed(*entry)
+        define("ADV_RUN", flag("FEAT_ADVENTURE_RUN", 0))
+        define("ADV_RUN_KEY", button(project, "INPUT_ADVENTURE_RUN", "B"))
+        define("ADV_INTERACT", button(project, "INPUT_ADVENTURE_INTERACT"))
+        define("ADV_FOUR_WAY", get("INPUT_ADVENTURE_MOVE_TYPE") == "MOVE_TYPE_4_WAY")
+        define(
+            "ADV_HORIZONTAL", get("INPUT_ADVENTURE_DIRECTION_TYPE") == "DIRECTION_TYPE_HORIZONTAL"
+        )
+    if "PLATFORM" in project.modes:
+        for entry in (
+            ("WALK_SPEED", "plat_walk_vel", 6400),
+            ("WALK_ACCEL", "plat_walk_acc", 152),
+            ("RUN_SPEED", "plat_run_vel", 10496),
+            ("RUN_ACCEL", "plat_run_acc", 228),
+            ("WALK_DRAG", "plat_dec", 208),
+            ("AIR_DRAG", "plat_air_dec", 208),
+            ("GRAVITY", "plat_grav", 1792),
+            ("HOLD_GRAVITY", "plat_hold_grav", 512),
+            ("JUMP_SPEED", "plat_jump_vel", 16384),
+            ("MAX_FALL", "plat_max_fall_vel", 20000),
+            ("CLIMB_SPEED", "plat_climb_vel", 4000),
+        ):
+            fixed(*entry)
+        define("PLAT_INTERACT", button(project, "INPUT_PLATFORM_INTERACT"))
+        define("PLAT_RUN", flag("FEAT_PLATFORM_RUN"))
+        define("PLAT_RUN_KEY", button(project, "INPUT_PLATFORM_RUN", "B"))
+        define("JUMP", flag("FEAT_PLATFORM_JUMP"))
+        define("JUMP_KEY", button(project, "INPUT_PLATFORM_JUMP"))
+        define(
+            "DROP_THROUGH", flag("FEAT_PLATFORM_DROP_THROUGH") and flag("plat_drop_through_active")
+        )
+        define("LADDERS", flag("FEAT_PLATFORM_LADDERS") and project.ladders)
+        define("SLOPES", flag("FEAT_PLATFORM_SLOPES") and project.slopes)
+        define(
+            "COYOTE",
+            number(get("plat_coyote_frames", 2), "coyote frames", 254)
+            if flag("FEAT_PLATFORM_COYOTE_TIME")
+            else 0,
+        )
+        define("BUFFER", number(get("plat_jump_buffer_frames", 2), "jump buffer", 254))
+        define(
+            "EXTRA_JUMPS",
+            number(get("plat_extra_jumps", 1), "extra jumps")
+            if flag("FEAT_PLATFORM_DOUBLE_JUMP", 0)
+            else 0,
+        )
+    if "SHMUP" in project.modes:
+        define("SHOOTER_LOCK", get("SHOOTER_MOVEMENT_TYPE") == "MOVEMENT_TYPE_LOCK_PERPENDICULAR")
+        option(
+            project,
+            "SHOOTER_TRIGGER_ACTIVATION",
+            "ON_PLAYER_COLLISION",
+            ("ON_PLAYER_COLLISION", "ON_SCREEN_ENTER"),
+        )
+    if project.modes.intersection(("SHMUP", "POINTNCLICK")):
+        speed = float(project.settings.get("startMoveSpeed", 1))
+        if not 0 <= speed <= 8:
+            raise CompileError("startMoveSpeed must be within 0..8")
+        define("PLAYER_SPEED", round(16 * speed), "i16")
+    for mode in ("PLATFORM", "ADVENTURE"):
+        if mode in project.modes:
+            for feature in ("WALL_JUMP", "FLOAT", "DASH", "PUSH"):
+                if flag(f"FEAT_{mode}_{feature}", 0):
+                    project.warn(f"{mode}: the {feature} option requires a custom controller")
+    return "\n".join(lines)
+
+
+def controller_module(project):
+    parts = ["namespace game", constants(project)]
+    if project.modes.intersection(CONTROLLERS):
+        templates = PACKAGE / "template"
+        calls = []
+        for mode, name in CONTROLLERS.items():
+            if mode in project.modes:
+                calls.append(f"if g.engine == {mode} {{ {name}(mut g, keys, pressed) }}")
+                source = (templates / (name + ".blood")).read_text().rstrip()
+                if name == "shooter":
+                    source = source.replace(
+                        "// OLD_VIEW",
+                        "let old_x = g.view_x\n    let old_y = g.view_y"
+                        if project.screen_triggers
+                        else "",
+                    )
+                    source = source.replace(
+                        "// SCROLL_EVENTS",
+                        "if x.to_u16() != old_x || y.to_u16() != old_y { scroll_events(mut g, old_x, old_y) }"
+                        if project.screen_triggers
+                        else "",
+                    )
+                parts.append(source)
+        parts.append(
+            (templates / "motion.blood")
+            .read_text()
+            .replace("// MODE_STEP", "\n    ".join(calls))
+            .rstrip()
+        )
+    return "\n\n".join(parts) + "\n"
+
+
+def configure(source, project):
+    moving = project.modes.intersection(CONTROLLERS)
+    special = project.modes != {"TOPDOWN"}
+    step = []
+    walk = "walk(mut g, x, y)"
+    if "TOPDOWN" in project.modes:
+        code = "controls(mut g, keys, pressed)"
+        step.append("if g.engine == TOPDOWN { " + code + " }" if special else code)
+        grid = number(project.engine_fields.get("topdown_grid", 8), "topdown_grid", 16, 8)
+        if grid == 16:
+            # Probe both tiles before committing. A trigger in the first
+            # tile may transfer control to a new scene or move the player.
+            walk = """let next_x = x + (x - g.x)
+        let next_y = y + (y - g.y)
+        if next_x >= g.width - 1 || next_y >= g.height { return }
+        if blocked(mut g, next_x, next_y) { return }
+        walk(mut g, x, y)
+        if g.next || g.x != x || g.y != y { return }
+        walk(mut g, next_x, next_y)"""
+        elif grid != 8:
+            raise CompileError("topdown_grid must be 8 or 16")
+    if moving:
+        step.append("if g.engine >= ADVENTURE { motion(mut g, keys, pressed) }")
+    place, idle, debug = [], [], []
+    if special:
+        debug.append("gbc.Console.write(16, g.engine)")
+    if moving:
+        idle.append("if g.engine >= ADVENTURE { draw_motion(mut g); return }")
+        place.append("if g.engine >= ADVENTURE { start_motion(mut g); return }")
+        debug.extend(
+            [
+                "gbc.Console.write(8, (g.fx >> 4).to_u8())",
+                "gbc.Console.write(9, (g.fx >> 12).to_u8())",
+                "gbc.Console.write(10, (g.fy >> 4).to_u8())",
+                "gbc.Console.write(11, (g.fy >> 12).to_u8())",
+                "gbc.Console.write(12, g.view_x.to_u8())",
+                "gbc.Console.write(13, (g.view_x >> 8).to_u8())",
+                "gbc.Console.write(14, g.view_y.to_u8())",
+                "gbc.Console.write(15, (g.view_y >> 8).to_u8())",
+                "gbc.Console.write(17, if g.grounded { 1 } else { 0 })",
+                "gbc.Console.write(18, if g.climbing { 1 } else { 0 })",
+            ]
+        )
+    if "LOGO" in project.modes:
+        place.append("if g.engine == LOGO { g.x = 0; g.y = 0 }")
+    bound = "if g.x > g.width - 2 { g.x = g.width - 2 }"
+    if "POINTNCLICK" in project.modes:
+        bound = (
+            "if g.engine == POINTNCLICK { if g.x >= g.width { g.x = g.width - 1 } } else " + bound
+        )
+    return (
+        source.replace("// MODE_CONTROLS", "\n                ".join(step))
+        .replace("// GRID_WALK", walk)
+        .replace("// MODE_BOOT", "gbc.Console.double_speed()" if moving else "")
+        .replace("// MODE_BOUND", bound)
+        .replace("// MODE_IDLE", "\n    ".join(idle))
+        .replace("// MODE_PLACE", "\n    ".join(place))
+        .replace("// MODE_DEBUG", "\n    ".join(debug))
+    )

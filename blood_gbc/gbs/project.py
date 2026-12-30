@@ -11,6 +11,7 @@ from pathlib import Path
 from .. import CompileError
 
 DIRECTIONS = ("right", "left", "up", "down")
+MODES = ("TOPDOWN", "LOGO", "ADVENTURE", "PLATFORM", "POINTNCLICK", "SHMUP")
 ASSET_DIRS = {
     "background": "backgrounds",
     "sprite": "sprites",
@@ -135,6 +136,20 @@ class Project:
     images: dict = field(default_factory=dict)
     tracks: dict[str, str] = field(default_factory=dict)
     routines: list[tuple[int, str]] = field(default_factory=list)
+    inputs: list[tuple[list[int], str]] = field(default_factory=list)
+    input_events: bool = False
+    updates: bool = False
+    modes: set[str] = field(default_factory=set)
+    engine_fields: dict = field(default_factory=dict)
+    ladders: bool = False
+    slopes: bool = False
+
+    @property
+    def screen_triggers(self):
+        return (
+            "SHMUP" in self.modes
+            and self.engine_fields.get("SHOOTER_TRIGGER_ACTIVATION") == "ON_SCREEN_ENTER"
+        )
 
     def warn(self, message):
         if message not in self.warnings:
@@ -215,6 +230,7 @@ def load(path: Path) -> Project:
     if not isinstance(settings, dict):
         raise CompileError("invalid project settings")
     resources = {kind: objects(data.get(key, []), key) for kind, key in COLLECTIONS.items()}
+    fields = objects(data.get("engineFieldValues", []), "engine field values")
     if not resources["sprite"] and "sprites" in data:
         resources["sprite"] = objects(data["sprites"], "sprites")
     root = path.parent
@@ -227,6 +243,8 @@ def load(path: Path) -> Project:
                 kind = obj.get("_resourceType")
                 if kind == "settings":
                     settings.update(obj)
+                elif kind == "engineFieldValues":
+                    fields.extend(objects(obj.get("engineFieldValues", []), "engine field values"))
                 elif kind == "variables":
                     for part in ("variable", "constant"):
                         field_name = COLLECTIONS[part]
@@ -259,11 +277,21 @@ def load(path: Path) -> Project:
             by_id[key] = item
         assets[kind] = by_id
     project = Project(path, str(data.get("name", path.stem)), version, settings, scenes, assets)
+    for entry in fields:
+        key = entry.get("id")
+        if not isinstance(key, str) or not key:
+            raise CompileError("missing engine field id")
+        if entry.get("value") is not None:
+            project.engine_fields[key] = entry["value"]
     for i, scene in enumerate(scenes):
         label = f"scene {i} ({scene.get('name') or scene['id']})"
         scene["label"] = label
-        if scene.get("type", "TOPDOWN") != "TOPDOWN":
+        mode = scene.get("type", "TOPDOWN")
+        if mode not in MODES:
             project.warn(f"{label}: {scene.get('type')} uses top-down movement")
+            mode = "TOPDOWN"
+        scene["mode"] = mode
+        project.modes.add(mode)
         if scene.get("parallax") or scene.get("scrollBounds"):
             project.warn(f"{label}: custom camera bounds and parallax are not imported")
         for kind in ("actor", "trigger"):

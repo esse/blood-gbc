@@ -252,7 +252,7 @@ def test_tilemap_layer_visibility_and_color(tmp_path):
 
 def test_import_warnings_and_text_are_data(tmp_path):
     scene = {
-        "type": "PLATFORM",
+        "type": "CUSTOM_TEST_ENGINE",
         "script": [
             {"command": "EVENT_RUN_SCRIPT", "args": {"script": "never execute this"}},
             {"command": "EVENT_TEXT", "args": {"text": 'hi " } \\n $UNSUPPORTED$ €'}},

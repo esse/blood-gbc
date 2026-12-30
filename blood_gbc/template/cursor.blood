@@ -1,0 +1,8 @@
+@overflow(wrap)
+fn cursor(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
+    let speed = PLAYER_SPEED
+    let x = clamp_pos(g.fx + axis(keys, gbc.RIGHT, gbc.LEFT, speed), (g.width.to_i16() << 7) - 16)
+    let y = clamp_pos(g.fy + axis(keys, gbc.DOWN, gbc.UP, speed), (g.height.to_i16() << 7) - 16)
+    if (x >> 7) == (g.fx >> 7) || collision(g.scene, (x >> 7).to_u8(), g.y) & 15 == 0 { g.fx = x }
+    if (y >> 7) == (g.fy >> 7) || collision(g.scene, (g.fx >> 7).to_u8(), (y >> 7).to_u8()) & 15 == 0 { g.fy = y }
+}

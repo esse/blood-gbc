@@ -1,0 +1,190 @@
+// Positions and velocities use sixteenths of a pixel. The player's two-tile
+// footprint is 16 by 8 pixels at the bottom of the sprite.
+@overflow(wrap)
+fn clamp_pos(n: i16, maximum: i16) -> i16 {
+    if n < 0 { return 0 }
+    if n > maximum { return maximum }
+    n
+}
+
+@overflow(wrap)
+fn aim(position: i16, size: u8, visible: u8) -> u16 {
+    clamp_pos((position >> 4) - 72, (size - visible).to_i16() << 3).to_u16()
+}
+
+@overflow(wrap)
+fn draw_motion(mut g: World) needs { gbc.Console } {
+    let x = ((g.fx >> 4).to_u16() - g.view_x).to_u8()
+    let y = ((g.fy >> 4).to_u16() - g.view_y).to_u8() - 8
+    show(mut g, g.view_x, g.view_y, x, y, g.moving)
+}
+
+@overflow(wrap)
+fn view_size(first: u8, size: u8, visible: u8) -> u8 {
+    if size - first > visible { return visible + 1 }
+    size - first
+}
+
+// Partial scroll exposes an extra row and column. Stream only the new edge
+// into the wrapping 32 by 32 hardware map, including a diagonal corner.
+@overflow(wrap)
+fn move_camera(mut g: World, cx: u16, cy: u16, full: bool) needs { gbc.Console } {
+    let x = (cx >> 3).to_u8()
+    let y = (cy >> 3).to_u8()
+    if full || x != g.camera_x || y != g.camera_y {
+        let w = view_size(x, g.width, 20)
+        let h = view_size(y, g.height, 18)
+        if full {
+            gbc.Console.screen_off()
+            paint(g.scene, x, y, w, h)
+        } else {
+            if x < g.camera_x { paint(g.scene, x, y, 1, h) }
+            if x > g.camera_x && w == 21 { paint(g.scene, x + 20, y, 1, h) }
+            if y < g.camera_y { paint(g.scene, x, y, w, 1) }
+            if y > g.camera_y && h == 19 { paint(g.scene, x, y + 18, w, 1) }
+        }
+        g.camera_x = x
+        g.camera_y = y
+    }
+    g.view_x = cx
+    g.view_y = cy
+}
+
+@overflow(wrap)
+fn start_motion(mut g: World) needs { gbc.Console } {
+    g.fx = g.x.to_i16() << 7
+    g.fy = g.y.to_i16() << 7
+    g.vx = 0
+    g.vy = 0
+    g.moving = false
+    g.grounded = false
+    g.climbing = false
+    g.buffer = 0
+    g.coyote = 0
+    g.drop = 0
+    g.extra = 0
+    g.phase = 0
+    let cx = aim(g.fx, g.width, 20)
+    let cy = aim(g.fy, g.height, 18)
+    if g.engine == SHMUP {
+        if g.facing == 0 { cx = 0 }
+        if g.facing == 1 { cx = (g.width - 20).to_u16() << 3 }
+        if g.facing == 2 { cy = (g.height - 18).to_u16() << 3 }
+        if g.facing == 3 { cy = 0 }
+        g.fx = (cx.to_i16() << 4) + clamp_pos(g.fx - (cx.to_i16() << 4), 2304)
+        g.fy = (cy.to_i16() << 4) + clamp_pos(g.fy - (cy.to_i16() << 4), 2176)
+        g.x = (g.fx >> 7).to_u8()
+        g.y = (g.fy >> 7).to_u8()
+    }
+    move_camera(mut g, cx, cy, true)
+    draw_motion(mut g)
+}
+
+@overflow(wrap)
+fn axis(keys: u8, plus: u8, minus: u8, speed: i16) -> i16 {
+    if keys & plus != 0 { return speed }
+    if keys & minus != 0 { return 0i16 - speed }
+    0
+}
+
+@overflow(wrap)
+fn approach(current: i16, target: i16, acceleration: i16, drag: i16) -> i16 {
+    let change = if target == 0 { drag } else { acceleration }
+    if current < target - change { return current + change }
+    if current > target + change { return current - change }
+    target
+}
+
+@overflow(wrap)
+fn talk(mut g: World) needs { gbc.Console } {
+    let x = g.x
+    let y = g.y
+    if g.facing == 0 { x += 1 }
+    if g.facing == 1 { x -= 1 }
+    if g.facing == 2 { y -= 1 }
+    if g.facing == 3 { y += 1 }
+    if x < g.width - 1 && y < g.height { interact(mut g, x, y) }
+}
+
+@overflow(wrap)
+fn side_wall(mut g: World, x: u8, y: u8, right: bool) -> bool needs { gbc.Console } {
+    let mask = if right { 4u8 } else { 8u8 }
+    if collision(g.scene, x, y) & mask != 0 { return true }
+    occupied(mut g, if right { x - 1 } else { x }, y)
+}
+
+// Each step is at most one tile. Test both corners when crossing a grid line
+// and snap to the boundary, retaining free movement along the other axis.
+@overflow(wrap)
+fn move_x(mut g: World, speed: i16) -> bool needs { gbc.Console } {
+    if speed == 0 { return false }
+    let right = speed > 0
+    let next = clamp_pos(g.fx + speed, (g.width.to_i16() - 2) << 7)
+    let edge = if right { 255i16 } else { 0i16 }
+    let col = (next + edge) >> 7
+    if col != (g.fx + edge) >> 7 {
+        let top = (g.fy >> 7).to_u8()
+        let bottom = ((g.fy + 127) >> 7).to_u8()
+        if side_wall(mut g, col.to_u8(), top, right) ||
+            (bottom != top && side_wall(mut g, col.to_u8(), bottom, right)) {
+            g.fx = (if right { col - 2 } else { col + 1 }) << 7
+            return true
+        }
+    }
+    let hit = next != g.fx + speed
+    g.fx = next
+    hit
+}
+
+@overflow(wrap)
+fn row_wall(mut g: World, row: u8, down: bool) -> bool needs { gbc.Console } {
+    let left = (g.fx >> 7).to_u8()
+    let right = ((g.fx + 255) >> 7).to_u8()
+    if occupied(mut g, left, row) { return true }
+    if right > left + 1 && occupied(mut g, left + 1, row) { return true }
+    let mask = if down { 1u8 } else { 2u8 }
+    let x = left
+    while x <= right {
+        let tile = collision(g.scene, x, row)
+        if tile & mask != 0 && !(down && g.drop != 0 && tile & 15 == 1) { return true }
+        x += 1
+    }
+    false
+}
+
+@overflow(wrap)
+fn move_y(mut g: World, speed: i16) -> bool needs { gbc.Console } {
+    if speed == 0 { return false }
+    let next = clamp_pos(g.fy + speed, (g.height.to_i16() - 1) << 7)
+    let down = speed > 0
+    let edge = if down { 127i16 } else { 0i16 }
+    let row = (next + edge) >> 7
+    if row != (g.fy + edge) >> 7 && row_wall(mut g, row.to_u8(), down) {
+        g.fy = (if down { row - 1 } else { row + 1 }) << 7
+        return true
+    }
+    let hit = next != g.fy + speed
+    g.fy = next
+    hit
+}
+
+@overflow(wrap)
+fn motion(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
+    let ox = g.x
+    let oy = g.y
+    let px = g.fx
+    let py = g.fy
+    // MODE_STEP
+    if g.next { return }
+    g.moving = g.fx != px || g.fy != py
+    g.x = (g.fx >> 7).to_u8()
+    g.y = (g.fy >> 7).to_u8()
+    if g.engine != SHMUP {
+        move_camera(mut g, aim(g.fx, g.width, 20), aim(g.fy, g.height, 18), false)
+    }
+    if g.engine == POINTNCLICK {
+        if pressed & gbc.A != 0 { interact(mut g, g.x, g.y) }
+    } else if ox != g.x || oy != g.y {
+        triggers(mut g, ox, oy)
+    }
+}

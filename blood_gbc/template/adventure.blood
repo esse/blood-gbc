@@ -1,0 +1,22 @@
+@overflow(wrap)
+fn adventure(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
+    let running = ADV_RUN && keys & ADV_RUN_KEY != 0
+    let speed = if running { ADV_RUN_SPEED } else { ADV_SPEED }
+    let accel = if running { ADV_RUN_ACCEL } else { ADV_ACCEL }
+    let x = axis(keys, gbc.RIGHT, gbc.LEFT, speed)
+    let y = axis(keys, gbc.DOWN, gbc.UP, speed)
+    if x != 0 && y != 0 {
+        if ADV_FOUR_WAY { y = 0 }
+        else {
+            x = (x * 11) >> 4
+            y = (y * 11) >> 4
+        }
+    }
+    if x != 0 { g.facing = if x > 0 { 0u8 } else { 1u8 } }
+    else if y != 0 && !ADV_HORIZONTAL { g.facing = if y > 0 { 3u8 } else { 2u8 } }
+    if pressed & ADV_INTERACT != 0 { talk(mut g); return }
+    g.vx = approach(g.vx, x, accel, ADV_DRAG)
+    g.vy = approach(g.vy, y, accel, ADV_DRAG)
+    if move_x(mut g, g.vx) { g.vx = 0 }
+    if move_y(mut g, g.vy) { g.vy = 0 }
+}

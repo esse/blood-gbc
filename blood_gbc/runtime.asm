@@ -1,4 +1,4 @@
-; Normal CPU speed, resident in bank 0. Only music enables VBlank interrupts.
+; Resident in bank 0. Only music enables VBlank interrupts.
 DEF rP1   EQU $ff00
 DEF rLCDC EQU $ff40
 DEF rSTAT EQU $ff41
@@ -253,6 +253,36 @@ IF DEF(MUSIC)
 ENDC
     ret
 
+IF DEF(DOUBLE_SPEED)
+; Switch while the LCD is off. Mask interrupts, deselect both joypad rows,
+; then request KEY1 and STOP. LCD, APU and OAM DMA length in M-cycles do
+; not need different software timings in double speed mode.
+gbc_double_speed:
+    ldh a, [$ff4d]
+    bit 7, a
+    ret nz
+    ldh a, [rLCDC]
+    bit 7, a
+    jp nz, BadArgument
+    di
+    ld a, [$ffff]
+    push af
+    xor a
+    ld [$ffff], a
+    ld a, $30
+    ldh [rP1], a
+    ld a, 1
+    ldh [$ff4d], a
+    stop
+    nop
+    pop af
+    ld [$ffff], a
+IF DEF(MUSIC)
+    ei
+ENDC
+    ret
+ENDC
+
 gbc_present:
 IF DEF(MUSIC)
     ; Publish OAM, scroll and window first. The pending VBlank interrupt
@@ -318,6 +348,11 @@ gbc_buttons:
     ret
 .poll:
     ldh [rP1], a
+IF DEF(DOUBLE_SPEED)
+    REPT 4
+        ldh a, [rP1]
+    ENDR
+ENDC
     REPT 4
         ldh a, [rP1]
     ENDR

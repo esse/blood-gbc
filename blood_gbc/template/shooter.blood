@@ -1,0 +1,27 @@
+pub fn speed_limit(value: i16) -> u8 {
+    clamp_pos(value, 128).to_u8()
+}
+
+@overflow(wrap)
+fn shooter(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
+    // OLD_VIEW
+    let horizontal = g.facing < 2
+    let forward = g.facing == 0 || g.facing == 3
+    g.phase += g.scroll_speed
+    let step = (g.phase >> 4).to_i16()
+    g.phase &= 15
+    if !forward { step = 0i16 - step }
+    let x = g.view_x.to_i16()
+    let y = g.view_y.to_i16()
+    if horizontal { x = clamp_pos(x + step, (g.width.to_i16() - 20) << 3) }
+    else { y = clamp_pos(y + step, (g.height.to_i16() - 18) << 3) }
+    g.fx += (x - g.view_x.to_i16()) << 4
+    g.fy += (y - g.view_y.to_i16()) << 4
+    move_camera(mut g, x.to_u16(), y.to_u16(), false)
+    let speed = PLAYER_SPEED
+    if !SHOOTER_LOCK || !horizontal { let _ = move_x(mut g, axis(keys, gbc.RIGHT, gbc.LEFT, speed)) }
+    if !SHOOTER_LOCK || horizontal { let _ = move_y(mut g, axis(keys, gbc.DOWN, gbc.UP, speed)) }
+    g.fx = (x << 4) + clamp_pos(g.fx - (x << 4), 2304)
+    g.fy = (y << 4) + clamp_pos(g.fy - (y << 4), 2176)
+    // SCROLL_EVENTS
+}

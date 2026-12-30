@@ -1,4 +1,4 @@
-// Top-down controls and camera. Each scene lives in an editable room module.
+// Shared scene loop and top-down controls. Each room has an editable module.
 namespace game
 
 // WORLD_DECLARATION
@@ -108,12 +108,14 @@ fn show(mut g: World, cx: u16, cy: u16, x: u8, y: u8, walking: bool) needs { gbc
     gbc.Console.write(5, g.vars[0].to_u8())
     gbc.Console.write(6, g.camera_x)
     gbc.Console.write(7, g.camera_y)
+    // MODE_DEBUG
     gbc.Console.present()
     g.tick += 1
 }
 
 @overflow(wrap)
 pub fn idle(mut g: World) needs { gbc.Console } {
+    // MODE_IDLE
     let cx = g.camera_x.to_u16() * 8
     let cy = g.camera_y.to_u16() * 8
     let x = (g.x - g.camera_x) * 8
@@ -124,8 +126,9 @@ pub fn idle(mut g: World) needs { gbc.Console } {
 // Redraw the viewport after a teleport or a change of scene.
 @overflow(wrap)
 pub fn place(mut g: World) needs { gbc.Console } {
-    if g.x > g.width - 2 { g.x = g.width - 2 }
+    // MODE_BOUND
     if g.y >= g.height { g.y = g.height - 1 }
+    // MODE_PLACE
     g.camera_x = camera(g.x, g.width, 20)
     g.camera_y = camera(g.y, g.height, 18)
     gbc.Console.screen_off()
@@ -184,7 +187,7 @@ fn controls(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     else if keys & gbc.LEFT != 0 { g.facing = 1 }
     else if keys & gbc.UP != 0 { g.facing = 2 }
     else if keys & gbc.DOWN != 0 { g.facing = 3 }
-    else if pressed & gbc.A == 0 { return }
+    else if pressed & INTERACT == 0 { return }
     let x = g.x
     let y = g.y
     if g.facing == 0 { x += 1 }
@@ -192,17 +195,21 @@ fn controls(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     if g.facing == 2 { y -= 1 }
     if g.facing == 3 { y += 1 }
     if x >= g.width - 1 || y >= g.height { return }
-    if pressed & gbc.A != 0 { interact(mut g, x, y) }
-    else if !blocked(mut g, x, y) { walk(mut g, x, y) }
+    if pressed & INTERACT != 0 { interact(mut g, x, y) }
+    else if !blocked(mut g, x, y) {
+        // GRID_WALK
+    }
 }
 
 pub fn main() {
     provide { gbc.Console } {
+        // MODE_BOOT
         // WORLD_INITIALIZER
         let previous = 0u8
         while g.scene < 255 {
             if g.next {
                 g.next = false
+                // RESET_INPUT
                 gbc.Console.screen_off()
                 gbc.Console.window(0, 0, b"")
                 setup(mut g)
@@ -215,7 +222,9 @@ pub fn main() {
                 let keys = gbc.Console.buttons()
                 let pressed = keys & (keys ^ previous)
                 previous = keys
-                controls(mut g, keys, pressed)
+                // INPUT_SCRIPTS
+                // MODE_CONTROLS
+                // SCENE_UPDATE
             }
         }
     }

@@ -7,6 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
+from .engines import scroll_speed
 from .project import direction, number, objects, variable_id
 
 COMPARE = {"eq": "==", "ne": "!=", "lt": "<", "gt": ">", "lte": "<=", "gte": ">="}
@@ -48,13 +49,17 @@ class Unsupported(Exception):
     """Report one unrepresentable command without executing any of its children."""
 
 
-def buttons(args):
-    keys = args.get("input", ["a", "b"])
+def button_indexes(args, default=("a", "b")):
+    keys = args.get("input", list(default))
     if isinstance(keys, str):
         keys = [keys]
     if not isinstance(keys, list) or not keys or any(key not in BUTTONS for key in keys):
         raise Unsupported(f"unknown button list {keys!r}")
-    return " | ".join(f"gbc.{key.upper()}" for key in keys)
+    return sorted({BUTTONS.index(key) for key in keys})
+
+
+def buttons(args):
+    return " | ".join(f"gbc.{BUTTONS[i].upper()}" for i in button_indexes(args))
 
 
 class Events:
@@ -287,6 +292,54 @@ class Events:
                 return index
         raise Unsupported(f"actor {key!r} is not in this scene")
 
+    def handler(self, children, depth):
+        body = self.block(children.get("true", []), depth + 1)
+        name = self.add_function(body, public=True)
+        return f"game.room{self.project.scene_index(self.scene['id'])}.{name}"
+
+    def engine_field(self, cmd, args):
+        key = args.get("engineFieldKey")
+        mode = self.scene["mode"]
+        read = cmd == "EVENT_ENGINE_FIELD_STORE"
+        value = args.get("value")
+        if mode == "SHMUP" and key == "shooter_scroll_speed":
+            if read:
+                return [f"{self.variable(value)} = g.scroll_speed.to_i16()"]
+            expr = self.expr(scroll_speed(self.project) if value is None else value)
+            return [f"g.scroll_speed = game.speed_limit({expr})"]
+        if mode == "PLATFORM" and key == "plat_grounded" and read:
+            return [f"{self.variable(value)} = if g.grounded {{ 1i16 }} else {{ 0i16 }}"]
+        if mode == "PLATFORM" and key == "plat_extra_jumps_counter":
+            if read:
+                return [f"{self.variable(value)} = g.extra.to_i16()"]
+            return [f"g.extra = ({self.expr(value or 0)}).to_u8()"]
+        if mode in ("PLATFORM", "ADVENTURE"):
+            prefix = "plat" if mode == "PLATFORM" else "adv"
+            for axis in ("x", "y"):
+                if key == f"{prefix}_vel_{axis}":
+                    if read:
+                        return [f"{self.variable(value)} = g.v{axis} << 8"]
+                    return [f"g.v{axis} = ({self.expr(value or 0)}) >> 8"]
+        raise Unsupported(f"engine field {key!r} in {mode}")
+
+    def input_script(self, cmd, args, children, depth):
+        indexes = button_indexes(args, ("b",))
+        self.project.input_events = True
+        target = 0
+        if cmd == "EVENT_SET_INPUT_SCRIPT":
+            callback = self.handler(children, depth)
+            self.project.inputs.append((indexes, callback))
+            target = len(self.project.inputs)
+            if target > 255:
+                raise CompileError("too many button scripts (maximum 255)")
+        mask = sum(1 << i for i in indexes)
+        body = [f"g.button_script[{i}] = {target}" for i in indexes]
+        if target and args.get("override", True):
+            body.append(f"g.override_keys |= {mask}")
+        else:
+            body.append(f"g.override_keys &= {255 ^ mask}")
+        return body
+
     def command(self, cmd, args, children, depth):
         if cmd == "EVENT_COMMENT":
             return []
@@ -300,6 +353,10 @@ class Events:
             return self.menu(cmd, args)
         if cmd == "EVENT_AWAIT_INPUT":
             return [f"game.await_input({buttons(args)})"]
+        if cmd in ("EVENT_SET_INPUT_SCRIPT", "EVENT_REMOVE_INPUT_SCRIPT"):
+            return self.input_script(cmd, args, children, depth)
+        if cmd in ("EVENT_ENGINE_FIELD_SET", "EVENT_ENGINE_FIELD_STORE"):
+            return self.engine_field(cmd, args)
         if cmd == "EVENT_MUSIC_PLAY":
             key = args.get("musicId")
             self.project.asset("music", key)
@@ -316,13 +373,11 @@ class Events:
             return [f"gbc.Console.music_channels({mask})"]
         if cmd == "EVENT_SET_MUSIC_ROUTINE":
             slot = number(args.get("routine", 0), "music routine", 3)
-            body = self.block(children.get("true", []), depth + 1)
+            target = self.handler(children, depth)
             handlers = self.project.routines
             if len(handlers) >= 255:
                 raise CompileError("too many music routines (maximum 255)")
-            room = self.project.scene_index(self.scene["id"])
-            name = self.add_function(body, public=True)
-            handlers.append((slot, f"game.room{room}.{name}"))
+            handlers.append((slot, target))
             return [f"g.routines[{slot}] = {len(handlers)}"]
         if cmd == "EVENT_ARRAY_SET":
             name, length = self.array(args.get("array"))

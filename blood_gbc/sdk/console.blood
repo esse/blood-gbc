@@ -14,6 +14,8 @@ pub extern service Console {
     /// Commit shadow OAM and scrolling at the next VBlank. First call enables the LCD.
     fn present() = "gbc_present"
     fn screen_off() = "gbc_screen_off"
+    /// Switch the CGB CPU to double speed once, with the LCD off.
+    fn double_speed() = "gbc_double_speed"
     fn buttons() -> u8 = "gbc_buttons"
     fn scroll(x: u8, y: u8) = "gbc_scroll"
     fn bg_color(index: u8, color: u16) = "gbc_bg_color"

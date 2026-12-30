@@ -199,7 +199,12 @@ class Background:
                 )
             )
         collisions = bytes(unpack(scene.get("collisions"), w * h, "collisions"))
-        if any(c & 0xF0 for c in collisions):
+        extra = {c & 0xF0 for c in collisions} - {0}
+        if scene["mode"] == "PLATFORM":
+            project.ladders |= 16 in extra
+            project.slopes |= bool(extra.intersection(range(32, 113, 16)))
+            extra.difference_update(range(16, 113, 16))
+        if extra:
             project.warn(
                 f"{scene['label']}: only the four directional collision bits affect movement"
             )
@@ -351,6 +356,8 @@ class Graphics:
             "multi_movement",
             "horizontal",
             "horizontal_movement",
+            "platform_player",
+            "cursor",
         ):
             self.project.warn(
                 f"{self.scene['label']}: interpreting {kind} animations as directional frames"
@@ -364,11 +371,20 @@ class Graphics:
                 facing %= 2
             flip = bool(state.get("flipLeft")) and facing == 1
             index = (0 if flip else facing) + (4 if d >= 4 and kind.endswith("_movement") else 0)
+            if kind == "platform_player":
+                flip = bool(state.get("flipLeft")) and d in (1, 3, 5)
+                index = d - int(flip)
+            elif kind == "cursor":
+                flip = False
+                index = int(d == 1)
             frames = (
                 objects(animations[index].get("frames", []), "animation frames")
                 if index < len(animations)
                 else []
             )
+            if not frames and kind == "cursor" and d:
+                result.append(result[0])
+                continue
             if not frames and d >= 4:
                 result.append(result[d - 4])
                 continue

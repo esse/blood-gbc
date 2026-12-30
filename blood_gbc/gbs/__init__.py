@@ -8,6 +8,7 @@ from .. import CompileError
 from ..driver import new_project
 from ..music import convert
 from .emit import Room, main_module
+from .engines import controller_module
 from .project import load
 
 
@@ -32,6 +33,7 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                         "file": filename,
                         "id": scene["id"],
                         "name": scene.get("name", ""),
+                        "engine": scene["mode"],
                         "width": room.bg.width,
                         "height": room.bg.height,
                         "actors": len(scene["actors"]),
@@ -56,6 +58,8 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                 for warning in track["warnings"]:
                     project.warn(f"{where}: {warning}")
             where = "start settings"
+            if project.modes != {"TOPDOWN"}:
+                (stage / "controllers.blood").write_text(controller_module(project))
             (stage / "main.blood").write_text(main_module(project))
         except (
             ValueError,
