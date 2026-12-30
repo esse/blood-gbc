@@ -38,11 +38,19 @@ Keep music assets and their metadata with the project. Each referenced track bec
 | GB Studio command | Cartridge behavior |
 | --- | --- |
 | `EVENT_MUSIC_PLAY` | Select `musicId` and start at the beginning. An explicit `loop` flag requests repetition. |
-| `EVENT_MUSIC_STOP` | Stop playback and silence the APU. |
+| `EVENT_MUSIC_STOP` | Stop the tracker. A timed effect already playing can finish. |
 | `EVENT_MUTE_CHANNEL` | The `channels` array lists active voices numbered 0–3. The mask applies to both speakers and survives track changes. |
 | `EVENT_SET_MUSIC_ROUTINE` | Register the child script for a tracker routine number from 0 to 3. Effect 6 sets a pending bit for that routine. The scene loop runs pending scripts in registration order. |
 
 Playback continues through dialogue, menus and busy game code. Script callbacks run on the next available game update. Repeated signals for the same routine before that update coalesce. A new play or explicit stop clears pending signals. Tracker routine source embedded in a file is never executed.
+
+## Sound effects
+
+`EVENT_SOUND_PLAY_EFFECT` accepts the built-in beep, crash and tone effects. Tone frequency is in Hz and beep pitch runs from 1 to 8. Duration is in seconds up to 4.25. The optional wait pauses the script for that many display frames. Custom sound files produce an import warning.
+
+From Blood, `gbc.Console.effect(1, 1849, 30, 1)` borrows pulse 1 for 30 VBlanks. The second argument is a hardware period from 0 to 2047, or the noise polynomial byte for channel 4. A single effect can play at a time. Priority 2 wins over 1 and 0, and a new effect wins a tie.
+
+The [effect player](../blood_gbc/effects.asm) reserves 24 bytes at `$C0D8–$C0EF` in programs that use it. It keeps a copy of the tracker's latest voice settings while the effect owns the channel. The sequencer advances normally. On release the tracker voice is retriggered with those settings, which can restart an envelope. A new song or `silence()` cancels any timed effect. The [audio tests](../tests/test_effects.py) measure the pulse frequency before, during and after the interruption in PyBoy, mGBA and Gambatte.
 
 ## Formats and conversion
 

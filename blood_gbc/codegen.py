@@ -27,6 +27,7 @@ SCENE_ABI = {
     "gbc_metasprite": "void (i8, i8, i8, ptr, i32)",
 }
 MUSIC_ABI = {
+    "gbc_effect": "void (i8, i16, i8, i8)",
     "gbc_music_play": "void (ptr, i32, i8)",
     "gbc_music_stop": "void ()",
     "gbc_music_active": "i8 ()",
@@ -115,6 +116,7 @@ class Lowering(Asm):
         self.scenes = False
         self.double_speed = False
         self.music = False
+        self.effects = False
         self.tracks = {}
         self.strings = False
         self.heap = False
@@ -361,6 +363,7 @@ class Lowering(Asm):
             self.scenes |= name in SCENE_ABI
             self.double_speed |= name == "gbc_double_speed"
             self.music |= name in MUSIC_ABI
+            self.effects |= name == "gbc_effect"
             if name == "gbc_music_play":
                 self.play_track(*args)
                 return
@@ -552,6 +555,10 @@ def emit_program(module, functions, layout, banked) -> str:
         runtime = "DEF DOUBLE_SPEED EQU 1\n" + runtime
     if asm.music:
         runtime = "DEF MUSIC EQU 1\n" + runtime + Path(__file__).with_name("music.asm").read_text()
+    if asm.effects:
+        runtime = (
+            "DEF EFFECTS EQU 1\n" + runtime + Path(__file__).with_name("effects.asm").read_text()
+        )
     if asm.scenes:
         runtime = (
             "DEF SCENES EQU 1\n" + runtime + Path(__file__).with_name("scenes.asm").read_text()

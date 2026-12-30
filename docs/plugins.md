@@ -36,7 +36,7 @@ The [translator](../blood_gbc/gbs/event_js.py) uses a JavaScript syntax tree. It
 | Dialogue, script flow and input | `textDialogue`, `waitScriptValue`, `wait` (frames), `compileEvents`, `scriptEnd`, `inputAwait`, `inputScriptSet`, `inputScriptRemove`, `ifInput`, `ifScriptValue`, `ifVariableTrue`, `ifVariableFalse` |
 | Variables | `variableSetToValue`, `variableSetToScriptValue`, `variableCopy`, `variableInc`, `variableDec`, `variableAdd` |
 | World | `actorSetActive`, `actorSetById`, `actorSetDirection`, `actorSetDirectionToScriptValue`, `actorSetPosition`, `actorSetPositionToScriptValues`, `actorShow`, `actorHide`, `sceneSwitch`, `sceneSwitchUsingScriptValues` |
-| Audio and engine | `musicPlay`, `musicStop`, `musicSetMuteMask`, `musicRoutineSet`, `engineFieldSetToScriptValue`, `engineFieldSetToDefault`, `engineFieldStoreInVariable` |
+| Audio and engine | `musicPlay`, `musicStop`, `musicSetMuteMask`, `musicRoutineSet`, `soundStartTone`, `soundPlayBeep`, `soundPlayCrash`, `engineFieldSetToScriptValue`, `engineFieldSetToDefault`, `engineFieldStoreInVariable` |
 
 An unsupported helper, file access or unsupported JavaScript construct in the selected code path rejects that invocation before its helper calls are emitted. Editor labels and unused declarations are ignored. Raw VM instructions, imported functions, arbitrary function calls, assignments, loops and dynamic code are outside this subset. Each module is limited to 256 KiB. Each expansion has a budget of 4,096 translation steps, and the normal 24-level and 16,384-event limits apply to generated scripts.
 

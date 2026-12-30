@@ -63,6 +63,38 @@ def buttons(args):
     return " | ".join(f"gbc.{BUTTONS[i].upper()}" for i in button_indexes(args))
 
 
+def sound_effect(args):
+    kind = args.get("type") or "beep"
+    if kind not in ("beep", "crash", "tone"):
+        raise Unsupported(f"external sound asset {kind!r}")
+    priority = args.get("priority", "medium")
+    levels = ("low", "medium", "high")
+    if priority not in levels:
+        raise Unsupported(f"unknown sound priority {priority!r}")
+    seconds = args.get("duration", 0.5)
+    if type(seconds) not in (int, float) or not 0 <= seconds <= 4.25:
+        raise Unsupported("sound duration must be in 0..4.25 seconds")
+    frames = round(seconds * 60)
+    if not frames:
+        return []
+    if kind == "tone":
+        hz = number(args.get("frequency", 200), "effect frequency", 20000)
+        default = max(0, round(2048 - 131072 / hz)) if hz else 0
+        value = number(args.get("period", default), "effect period", 2047)
+        channel = 1
+    else:
+        channel = 4
+        value = (
+            0x13
+            if kind == "crash"
+            else 0x28 | (8 - number(args.get("pitch", 4), "beep pitch", 8, 1))
+        )
+    result = [f"gbc.Console.effect({channel}, {value}, {frames}, {levels.index(priority)})"]
+    if args.get("wait", True):
+        result.append(f"game.pause({frames})")
+    return result
+
+
 class Events:
     def __init__(self, project, scene, ui):
         self.project = project
@@ -354,6 +386,8 @@ class Events:
             return self.menu(cmd, args)
         if cmd == "EVENT_AWAIT_INPUT":
             return [f"game.await_input({buttons(args)})"]
+        if cmd == "EVENT_SOUND_PLAY_EFFECT":
+            return sound_effect(args)
         if cmd in ("EVENT_SET_INPUT_SCRIPT", "EVENT_REMOVE_INPUT_SCRIPT"):
             return self.input_script(cmd, args, children, depth)
         if cmd in ("EVENT_ENGINE_FIELD_SET", "EVENT_ENGINE_FIELD_STORE"):

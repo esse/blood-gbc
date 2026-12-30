@@ -1,4 +1,4 @@
-; Only cartridges with music use the VBlank interrupt. Playback can interrupt
+; Only cartridges with timed audio use the VBlank interrupt. Playback can interrupt
 ; ROMX code, but never shadow OAM publication. No callback enters Blood here.
 PUSHS
 SECTION "Music interrupt", ROM0[$40]
@@ -27,6 +27,9 @@ gbc_music_play:
     ld [wMusicBank], a
     ld a, b
     ld [wMusicBank + 1], a
+IF DEF(EFFECTS)
+    call EffectReset
+ENDC
     xor a
     ldh [$ff26], a
     ld [wMusicCues], a
@@ -68,6 +71,11 @@ MusicPan:
     ld a, [wMusicMute]
     cpl
     and c
+IF DEF(EFFECTS)
+    ld c, a
+    ld a, [wEffectMask]
+    or c
+ENDC
     ldh [$ff25], a
     ret
 
@@ -85,16 +93,45 @@ gbc_music_stop:
     di
     xor a
     ld [wMusicCues], a
+IF DEF(EFFECTS)
+    call MusicEnd
+    ei
+    ret
+ENDC
 MusicEnd:
     xor a
-    ld [$ffff], a
     ld [wMusicActive], a
+IF DEF(EFFECTS)
+    ld a, [wEffectFrames]
+    or a
+    jr z, MusicPowerOff
+    xor a
+    jp MusicPan
+MusicPowerOff:
+    xor a
+ENDC
+    ld [$ffff], a
     ldh [$ff26], a
     ret
 
 MusicInterrupt:
     push af
     push hl
+IF DEF(EFFECTS)
+    ld hl, wEffectFrames
+    ld a, [hl]
+    or a
+    jr z, .track
+    dec [hl]
+    jr nz, .track
+    push bc
+    call EffectRelease
+    pop bc
+.track:
+    ld a, [wMusicActive]
+    or a
+    jr z, .done
+ENDC
     ld hl, wMusicDelay
     dec [hl]
     jr nz, .done
@@ -174,7 +211,11 @@ ENDC
     or a
     ld a, [hli]
     jr z, .cue
+IF DEF(EFFECTS)
+    call EffectWrite
+ELSE
     ldh [c], a
+ENDC
 .next:
     dec b
     jr nz, .write

@@ -1,4 +1,4 @@
-; Resident in bank 0. Only music enables VBlank interrupts.
+; Resident in bank 0. Only timed audio enables VBlank interrupts.
 DEF rP1   EQU $ff00
 DEF rLCDC EQU $ff40
 DEF rSTAT EQU $ff41
@@ -677,6 +677,10 @@ gbc_noise:
     ret
 
 gbc_silence:
+IF DEF(EFFECTS)
+    di
+    call EffectReset
+ENDC
 IF DEF(MUSIC)
     jp gbc_music_stop
 ELSE

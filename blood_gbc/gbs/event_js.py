@@ -191,6 +191,24 @@ class Expansion:
             self.emit("SET_MUSIC_ROUTINE", {"true": arg(1, [])}, routine=arg(0))
         elif name == "musicSetMuteMask":
             self.emit("MUTE_CHANNEL", channels=[i for i in range(4) if truth(arg(i))])
+        elif name in ("soundStartTone", "soundPlayBeep", "soundPlayCrash"):
+            kind = {"soundStartTone": "tone", "soundPlayBeep": "beep", "soundPlayCrash": "crash"}[
+                name
+            ]
+            i = int(kind != "crash")
+            options = {}
+            if kind == "tone":
+                options["period"] = arg(0, 1600)
+            if kind == "beep":
+                options["pitch"] = 9 - arg(0, 4)
+            self.emit(
+                "SOUND_PLAY_EFFECT",
+                type=kind,
+                duration=arg(i, 30) / 60,
+                priority=arg(i + 1, "medium"),
+                wait=False,
+                **options,
+            )
         else:
             raise PluginError(f"unsupported event helper {name}")
 
