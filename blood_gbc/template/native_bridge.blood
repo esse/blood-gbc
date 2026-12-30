@@ -1,0 +1,91 @@
+// The C engine receives two borrowed word slices for the duration of a call.
+namespace game
+
+@overflow(wrap)
+fn engine_limit(value: i16, high: i16) -> i16 {
+    if value < 0 { return 0 }
+    if value > high { return high }
+    value
+}
+
+@overflow(wrap)
+fn engine_delta(value: i16) -> i16 {
+    if value < -128 { return -128 }
+    if value > 128 { return 128 }
+    value
+}
+
+@overflow(wrap)
+pub fn invoke_native(mut g: World, entry: u8, keys: u8, pressed: u8) needs { gbc.Console } {
+    g.native_data[0] = keys.to_i16()
+    g.native_data[1] = pressed.to_i16()
+    g.native_data[2] = g.native_data[28]
+    if entry < 2 { g.native_data[28] = keys.to_i16(); g.native_data[15] = 0 }
+    g.native_data[3] = g.tick.to_i16()
+    g.native_data[4] = g.scene.to_i16()
+    g.native_data[5] = g.width.to_i16()
+    g.native_data[6] = g.height.to_i16()
+    g.native_data[7] = g.native_actors.to_i16() + 1
+    g.native_data[10] = 0
+    g.native_data[11] = 0
+    g.native_data[12] = 0
+    g.native_data[13] = -1
+    g.native_data[14] = 0
+    let px = (g.x.to_i16() << 7) + (g.offset_x.to_i16() << 4)
+    let py = (g.y.to_i16() << 7) + (g.offset_y.to_i16() << 4)
+    // NATIVE_BEFORE
+    if entry == 0 || (g.native_data[32].to_u16() >> 1).to_i16() != px { g.native_data[32] = px << 1 }
+    if entry == 0 || (g.native_data[33].to_u16() >> 1).to_i16() != py { g.native_data[33] = py << 1 }
+    g.native_data[34] = script_direction(g.facing)
+    g.native_data[36] = if g.player_visible { 0i16 } else { 1i16 }
+    g.native_data[37] = if g.solid[0] { 1i16 } else { 0i16 }
+    // NATIVE_ACTORS_IN
+    game.engine_code.invoke(entry, mut g.native_data, mut g.vars)
+    g.tick = g.native_data[3].to_u8()
+    g.player_visible = g.native_data[36] == 0
+    g.solid[0] = g.native_data[37] != 0
+    g.facing = native_direction(g.native_data[34])
+    // NATIVE_ACTORS_OUT
+    let cursor = (g.native_data[29] & 1) != 0
+    let max_x = (g.width.to_i16() << 7) - (if cursor { 16i16 } else { 256i16 })
+    let max_y = (g.height.to_i16() << 7) - (if cursor { 16i16 } else { 128i16 })
+    let x = engine_limit((g.native_data[32].to_u16() >> 1).to_i16(), max_x)
+    let y = engine_limit((g.native_data[33].to_u16() >> 1).to_i16(), max_y)
+    let scene = g.native_data[13]
+    if scene >= 0 && scene < // NATIVE_SCENES {
+        g.scene = scene.to_u8()
+        g.x = (x >> 7).to_u8()
+        g.y = (y >> 7).to_u8()
+        g.next = true
+        return
+    }
+    // NATIVE_AFTER
+    if x != px || y != py {
+        g.x = (x >> 7).to_u8()
+        g.y = (y >> 7).to_u8()
+        g.offset_x = ((x >> 4) & 7).to_u8()
+        g.offset_y = ((y >> 4) & 7).to_u8()
+        // NATIVE_GRID
+    }
+}
+
+@overflow(wrap)
+fn native_step(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
+    invoke_native(mut g, 1, keys, pressed)
+    if g.next { return }
+    let target = g.native_data[12]
+    if target == 1 {
+        let x = g.x
+        let y = g.y
+        if g.facing == 0 { x += 1 }
+        if g.facing == 1 { x -= 1 }
+        if g.facing == 2 { y -= 1 }
+        if g.facing == 3 { y += 1 }
+        if x < g.width - 1 && y < g.height { interact(mut g, x, y) }
+    }
+    let trigger = g.native_data[14]
+    if !g.next && (target >= 2 || trigger > 0) {
+        let token = if target >= 2 { 1i16 - target } else { trigger }
+        // NATIVE_ACTIONS
+    }
+}

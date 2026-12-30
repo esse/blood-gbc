@@ -423,6 +423,8 @@ class Events:
         mode = self.scene["mode"]
         read = cmd == "EVENT_ENGINE_FIELD_STORE"
         value = args.get("value")
+        if self.project.native and key in self.project.native.fields.fields:
+            return self.project.native.fields.event(self, key, read, value)
         if key == "fade_style":
             self.project.fades = True
             if read:
@@ -535,6 +537,10 @@ class Events:
         return [*prefix, f"while {condition} {{", *indent(body), "}"]
 
     def command(self, cmd, args, children, depth):
+        if cmd == "EVENT_NATIVE_CALL":
+            if not self.project.native:
+                raise Unsupported("native event requires --native and an engine source")
+            return self.project.native.event(self, args)
         if cmd == "EVENT_COMMENT":
             return []
         if cmd in ("EVENT_END", "EVENT_STOP"):
@@ -813,6 +819,7 @@ class Events:
         )
         self.context = {
             "entityType": kind,
+            "nativeEnabled": bool(self.project.native),
             "entity": metadata(obj),
             "scene": metadata(self.scene),
             "sceneIndex": self.project.scene_index(self.scene["id"]),

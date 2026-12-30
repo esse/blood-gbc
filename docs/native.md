@@ -76,3 +76,163 @@ The check compares it against a fresh compile using the installed compiler.
 * Use a single image per game. Keep interrupt state, bank registers, WRAM
   bank 1 and the stack intact. The bridge restores the caller's ROM mapping.
   There is no C startup, C heap, background thread or host callback.
+
+## Import a GB Studio engine plugin
+
+```sh
+blood-gbc import-gbs game.gbsproj port --native --javascript --strict
+blood-gbc build port --mbc5 -o build/game.gbc
+blood-gbc native port --check
+```
+
+`--native` enables C compilation. `--javascript` separately enables the
+[JavaScript worker](plugins.md#run-javascript-during-import). Either flag can
+be used alone. For a direct build, pass the same flags to
+`blood-gbc build game.gbsproj --mbc5`.
+
+The importer uses `assets/engine` as a base tree if present. To supply a different
+[local engine](https://www.gbstudio.dev/docs/extending-gbstudio/engine-eject/),
+use `--engine path/to/engine`. This implies `--native`. The directory should
+contain `src/`, optional `include/` and an optional `engine.json`. Base files
+remain untouched. The generated package contains the merged sources under
+`native/`, the embedded image, and a report in `import.json` with the selected
+controllers, plugin order, file ownership, patch targets, C symbols and memory
+usage. Edit the merged sources in the port and run `blood-gbc native port`
+to rebuild just the image. Reimport to apply edits to original plugin files.
+
+### Files and patches
+
+1. The importer orders plugins by numeric `order` in `plugin.json`, breaking ties
+   by name. It selects the first matching `engineAltRules` variant under
+   `engineAlt/`. Conditions support npm version ranges against the saved
+   project version, the base manifest's `engineVersion` and `additionalPlugins`.
+2. Each plugin's `engine/` tree overlays the base. Replacing another plugin's
+   file produces a warning. A strict import rejects warnings.
+3. After the overlays, the importer applies each single-file unified diff in
+   plugin order. A file named `engine/src/states/topdown.c.patch` targets
+   `src/states/topdown.c`. Diff headers cannot redirect a patch. An intact,
+   unique hunk may move when a previous patch added lines. A missing target,
+   ambiguous context or malformed patch aborts the import.
+4. Plugin source files, selected scene sources and optional extra base files
+   listed in the engine manifest's `bloodGbc.sources` array are compiled together.
+   A full engine tree supplies sources and patch targets. Blood supplies boot,
+   input, graphics, scripts and interrupts. The build excludes the GBVM main loop,
+   VM interpreter and unused state sources. [Compatibility headers](../blood_gbc/native/engine.h)
+   supply the supported GBVM interfaces.
+
+For a small project without an ejected engine, the built-in base provides
+`src/blood.c` with two empty hooks. This entire example patch can live at
+`plugins/bonus/engine/src/blood.c.patch`.
+
+```diff
+@@ -3,2 +3,2 @@
+-void blood_init(void) {}
+-void blood_update(void) {}
++void blood_init(void) { script_memory[0] = 5; }
++void blood_update(void) { if (INPUT_A_PRESSED) ++script_memory[0]; }
+```
+
+The init hook runs once per scene entry before the scene script. The update
+hook runs once per input update before the active controller. These follow the
+[editor's overlay and patch order](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/compiler/enginePlugins.ts).
+
+### Scene controllers
+
+A plugin can provide `engine/src/states/glider.c` and declare the scene type
+in `engine/engine.json`.
+
+```json
+{
+  "sceneTypes": [{"key":"GLIDER","files":["src/states/glider.c"]}],
+  "fields": [{"key":"thrust","cType":"WORD","defaultValue":32}]
+}
+```
+
+```c
+#include "blood_engine.h"
+
+WORD thrust;
+
+void glider_init(void) BANKED {
+    PLAYER.dir = DIR_RIGHT;
+}
+
+void glider_update(void) BANKED {
+    if (INPUT_RIGHT) blood_dx = thrust;
+    if (INPUT_LEFT) blood_dx = -thrust;
+    if (INPUT_A_PRESSED) blood_interact();
+}
+```
+
+Use the lowercase scene key as the function prefix, or set `bloodPrefix` on
+the scene definition. A native controller takes priority over an adapter's
+movement mapping. Adapter scripts still run. The same mechanism supports
+overrides for built-in scene types.
+
+* Actor zero is `PLAYER`. The interface exposes positions, directions, visibility,
+  solidity, collision bounds, input edges, game time, tile masks, camera state,
+  scene requests and actor/trigger script handles. Positions use **32 subpixels
+  per pixel**. Direct assignments to `PLAYER.pos` place the player. To request
+  a collision-checked step in a continuous scene, set `blood_dx` or `blood_dy`.
+  Each axis is limited to one tile per update. Screen and scene bounds still apply.
+* The generated headers bind numeric engine fields to matching C globals.
+  `EVENT_ENGINE_FIELD_SET` and `EVENT_ENGINE_FIELD_STORE` access these variables.
+  Define fields accept integers or C identifier values. Review the generated
+  `native/include/blood_config.h` for the chosen switches.
+* Numeric variable IDs declared by the project keep their `script_memory` slots.
+  Non-array globals with a symbol also get a macro in the config header.
+  Review the final slot mapping in `import.json` before using computed indexes.
+* One bank holds the selected C code, constants, collision rows and trigger tables.
+  Up to 63 actors and 255 triggers are addressable per room, subject to WRAM
+  and sprite limits. Choose the active state sources carefully for a large
+  ejected engine. A bank overflow fails at compile time. Unused rows are
+  shared where possible.
+
+### Native event functions
+
+Call `helpers.nativeCall("bonus", [3])` in either JavaScript mode to invoke
+`void bonus(void)`. Read the arguments with `blood_argc` and `blood_arg(0)`.
+The QuickJS worker also accepts the GB Studio stack sequence below.
+
+```js
+export const id = "EVENT_BONUS";
+export function compile(input, h) {
+  h._stackPushReference(input.variable);
+  h._stackPushConst(3);
+  h._callNative("grant_bonus");
+  h._stackPop(2);
+}
+```
+
+```c
+#include "vm.h"
+
+void grant_bonus(SCRIPT_CTX *THIS) OLDCALL BANKED {
+    WORD amount = *(WORD *)VM_REF_TO_PTR(FN_ARG0);
+    UWORD slot = *(UWORD *)VM_REF_TO_PTR(FN_ARG1);
+    if (slot < blood_variable_count) script_memory[slot] += amount;
+}
+```
+
+The last pushed word is `FN_ARG0`. Use `_stackPushVariable` or `_stackPushVar`
+for a scalar value and `_stackPushReference` for a scalar variable slot.
+Up to eight words are available. The importer checks function identifiers,
+recognizes `void` and `SCRIPT_CTX *` C entry points and preserves the
+`OLDCALL` or `VM_CALL` convention. A missing function fails the import.
+
+### Compatibility checks
+
+To check a local copy of [GBVM](https://github.com/chrismaltby/gbvm/tree/90e590ab103c626e6de871b7c5700bce5d57c732/src/states)
+with SDCC and all three emulators installed, run the following command.
+
+```sh
+.venv/bin/python tests/check_gbvm.py /path/to/gbvm/src/states
+```
+
+The check builds a separate cartridge for each supplied controller. It uses
+original test rooms to check logo input, wall collisions, cursor clicks,
+autoscroll, adventure movement and platform jumps. It does not certify every
+feature flag or combination. Native extensions requiring additional GBDK
+libraries, custom interrupt handlers, arbitrary VM bytecode, parallel scripts,
+exact GBVM object layouts or unimplemented engine APIs need adaptation.
+The bridge dispatches actor and trigger scripts synchronously in Blood.

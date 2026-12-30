@@ -87,6 +87,9 @@ def main_module(project):
         ("visible", f"[bool; {count}]", f"[false; {count}]"),
         ("vars", f"[i16; {variables}]", f"[0; {variables}]"),
     ]
+    if project.native:
+        n = project.native.words
+        fields.extend([("native_data", f"[i16; {n}]", f"[0; {n}]"), ("native_actors", "u8", 0)])
     fields.extend(engines.fields(project))
     fields.extend(states.fields(project))
     fields.extend(timers.fields(project))
@@ -548,6 +551,8 @@ class Room:
 
     def render(self):
         self.maps()
+        if native := self.project.native:
+            native.room(self)
         self.bodies["start"] += self.events.script(self.scene, "adapterInit")
         self.bodies["start"] += self.events.script(self.scene)
         self.collisions.prepare()
@@ -563,6 +568,8 @@ class Room:
             )
             for trigger in self.scene["triggers"]
         ]
+        if native:
+            native.actions(self, plans, triggers)
         boxes.prepare(self)
         self.actor_checks(plans)
         self.bodies["scene_update"] += adapter

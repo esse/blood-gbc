@@ -17,7 +17,15 @@ from .project import load
 from .shots import module as projectile_module
 
 
-def import_project(source: Path, destination: Path, *, strict=False, javascript=False) -> dict:
+def import_project(
+    source: Path,
+    destination: Path,
+    *,
+    strict=False,
+    javascript=False,
+    native=False,
+    engine: Path | None = None,
+) -> dict:
     if destination.exists() or destination.is_symlink():
         raise CompileError(f"refusing to overwrite {destination}; choose a new directory")
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -29,7 +37,7 @@ def import_project(source: Path, destination: Path, *, strict=False, javascript=
         new_project(stage)
         where = source.name
         try:
-            project = load(source, runtime=runtime)
+            project = load(source, runtime=runtime, native=native, engine=engine)
             rooms = []
             for index, scene in enumerate(project.scenes):
                 where = scene["label"]
@@ -103,6 +111,10 @@ def import_project(source: Path, destination: Path, *, strict=False, javascript=
             if project.shots:
                 (stage / "projectiles.blood").write_text(projectile_module())
             (stage / "main.blood").write_text(main_module(project))
+            if project.native:
+                where = "native engine"
+                (stage / "native_bridge.blood").write_text(project.native.module(project))
+                native_report = project.native.materialize(project, stage)
         except (
             ValueError,
             KeyError,
@@ -126,6 +138,7 @@ def import_project(source: Path, destination: Path, *, strict=False, javascript=
             "music": tracks,
             "sounds": sounds,
             "plugins": project.plugins.inventory,
+            **({"native": native_report} if project.native else {}),
             "constants": {
                 key: item.get("value") for key, item in project.assets["constant"].items()
             },

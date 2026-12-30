@@ -76,8 +76,10 @@ class Template:
 
 
 class Plugins:
-    def __init__(self, root: Path, resources, *, runtime=None):
+    def __init__(self, root: Path, resources, *, runtime=None, native=False):
         self.runtime = runtime
+        self.native = native
+        self.engines = []
         self.inventory = {}
         self.events = {}
         self.scenes = {}
@@ -145,6 +147,7 @@ class Plugins:
 
     def load(self, name, directory, paths):
         record = self.record(name)
+        meta = {}
         manifest = directory / "plugin.json"
         if manifest in paths:
             meta = read_json(manifest)
@@ -167,7 +170,11 @@ class Plugins:
                 and p.suffix.lower() in (".c", ".s", ".asm", ".patch", ".h")
                 for p in paths
             )
-            if missing or (native and not record["sceneTypes"] and not record["events"]):
+            if self.native:
+                if type(meta.get("order", 0)) not in (int, float):
+                    raise CompileError(f"plugin {name}: invalid engine load order")
+                self.engines.append((name, engine, meta))
+            elif missing or (native and not record["sceneTypes"] and not record["events"]):
                 suffix = " for " + ", ".join(sorted(missing)) if missing else ""
                 self.warnings.append(
                     f"plugin {name}: native engine code is not compiled. Add a blood-gbc.json adapter{suffix}"

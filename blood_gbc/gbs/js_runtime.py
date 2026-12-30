@@ -165,6 +165,9 @@ class Trace(Expansion):
                 self.scripts[f"blood_sub_{key}"] = self.path(values[1])
             elif name == "_stackPushConst":
                 self.stack.append(values[0])
+            elif name in ("_stackPushVar", "_stackPushVariable", "_stackPushReference"):
+                kind = "reference" if name == "_stackPushReference" else "variable"
+                self.stack.append({"type": kind, "value": values[0]})
             elif name == "_stackPop":
                 count = values[0]
                 if type(count) is not int or count < 0 or count > len(self.stack):
@@ -211,4 +214,8 @@ class Trace(Expansion):
             else:
                 self.emit("REMOVE_" + mode + "_CALLBACK_SCRIPT", event=event)
         else:
-            raise PluginError(f"unsupported native call {function!r}")
+            if not self.context.get("nativeEnabled"):
+                raise PluginError(
+                    f"unsupported native call {function!r}. Enable --native with engine sources"
+                )
+            self.emit("NATIVE_CALL", function=function, values=list(self.stack))

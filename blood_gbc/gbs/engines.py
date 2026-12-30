@@ -5,13 +5,17 @@ from __future__ import annotations
 from .. import CompileError
 from ..driver import PACKAGE
 from . import camera, history, states
-from .project import MODES, number
+from .project import MODES as BUILTINS
+from .project import number
+
+MODES = (*BUILTINS, "NATIVE")
 
 CONTROLLERS = {
     "ADVENTURE": "adventure",
     "PLATFORM": "platform",
     "POINTNCLICK": "cursor",
     "SHMUP": "shooter",
+    "NATIVE": "native_step",
 }
 BUTTONS = ("RIGHT", "LEFT", "UP", "DOWN", "A", "B", "SELECT", "START")
 MOTION_FIELDS = [
@@ -383,6 +387,8 @@ def controller_module(project):
                     parts.append(states.controller(mode, dashes, pushes(project)))
                     entry = f"control_{name}"
                 calls.append(f"if g.engine == {mode} {{ {entry}(mut g, keys, pressed) }}")
+                if mode == "NATIVE":
+                    continue
                 source = (templates / (name + ".blood")).read_text().rstrip()
                 if project.travel and mode in ("SHMUP", "POINTNCLICK"):
                     source = source.replace(
@@ -441,7 +447,25 @@ def controller_module(project):
             .replace("// MODE_STEP", "\n    ".join(calls))
             .rstrip()
         )
-    return camera.movement(project, "\n\n".join(parts) + "\n")
+    source = "\n\n".join(parts) + "\n"
+    if "NATIVE" in project.modes:
+        source = source.replace(
+            "    if DASHES && g.dashing { return }",
+            """    if g.engine == NATIVE && (g.native_data[29] & 1) != 0 { return }
+    if DASHES && g.dashing { return }""",
+        )
+        if not project.camera_controls:
+            source = source.replace(
+                "// FOLLOW_PLAYER",
+                """if g.engine == NATIVE {
+            let nx = scroll_limit(g.native_data[30], g.bound_left, g.bound_right)
+            let ny = scroll_limit(g.native_data[31], g.bound_top, g.bound_bottom)
+            move_camera(mut g, nx.to_u16(), ny.to_u16(), false)
+        } else {
+            // FOLLOW_PLAYER
+        }""",
+            )
+    return camera.movement(project, source)
 
 
 def configure(source, project):
@@ -471,6 +495,13 @@ def configure(source, project):
             raise CompileError("topdown_grid must be 8 or 16")
     if moving:
         step.append("if g.engine >= ADVENTURE { motion(mut g, keys, pressed) }")
+    if project.native and (project.native.hooks or "LOGO" in project.native.controllers):
+        update = "native_step(mut g, keys, pressed)"
+        if not project.native.hooks:
+            update = "if g.engine == LOGO { " + update + " }"
+        elif "NATIVE" in project.modes:
+            update = "if g.engine != NATIVE { " + update + " }"
+        step[:0] = [update, "if g.next { continue }"]
     if project.pause_events and step:
         step = ["if !g.paused {", *["    " + item for item in step], "}"]
     place, idle, debug = [], [], []
@@ -527,7 +558,8 @@ def configure(source, project):
     # Scripted movement, projectiles and crowded rooms can require a second
     # display frame at normal speed even in an otherwise tile-based game.
     fast = (
-        moving
+        project.native
+        or moving
         or project.camera_controls
         or project.parallax
         or project.travel

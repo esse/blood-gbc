@@ -71,6 +71,8 @@ def player_pose(mode, state):
             "if g.climbing { 6u8 } else if !g.grounded { (g.facing & 1) + 2 } "
             "else if walking { (g.facing & 1) + 4 } else { g.facing & 1 }"
         )
+    if mode == "NATIVE" and kind == "cursor":
+        return "if (g.native_data[29] & 2) != 0 { 1u8 } else { 0u8 }"
     if mode == "POINTNCLICK" and kind == "cursor":
         return "if hover(mut g, g.x, g.y) { 1u8 } else { 0u8 }"
     return "if walking { g.facing + 4 } else { g.facing }"

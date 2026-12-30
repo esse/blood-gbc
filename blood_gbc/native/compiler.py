@@ -197,7 +197,7 @@ def compile_engine(sources: dict[str, str], *, fields: int = 1, variables: int =
                     stderr=subprocess.STDOUT,
                     text=True,
                     errors="replace",
-                    timeout=45,
+                    timeout=180,
                 )
             except subprocess.TimeoutExpired as err:
                 raise CompileError(f"{name} timed out compiling native engine") from err
@@ -232,7 +232,18 @@ def compile_engine(sources: dict[str, str], *, fields: int = 1, variables: int =
                 if index:
                     unit = f"unit{index}.c"
                     (work / unit).write_text(f'#include "blood.h"\n#include "project/{name}"\n')
-                run("sdcc", "-msm83", "--opt-code-size", *include, "-c", unit, "-o", obj)
+                run(
+                    "sdcc",
+                    "-msm83",
+                    "--opt-code-size",
+                    "--max-allocs-per-node",
+                    "200",
+                    *include,
+                    "-c",
+                    unit,
+                    "-o",
+                    obj,
+                )
             objects.append(obj)
         run(
             "sdcc",

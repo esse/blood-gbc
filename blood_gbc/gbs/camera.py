@@ -226,7 +226,7 @@ def viewport(project):
     # Non-adjacent camera moves must restore the whole ring. Otherwise
     # only an approaching row and/or column can have changed.
     test = "let redraw = full"
-    if project.camera_controls:
+    if project.camera_controls or "NATIVE" in project.modes:
         test += " || x > g.camera_x + 1 || g.camera_x > x + 1 || y > g.camera_y + 1 || g.camera_y > y + 1"
     return source.replace("// VIEW_JUMP", test).rstrip()
 

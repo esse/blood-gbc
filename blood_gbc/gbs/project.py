@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from .. import CompileError
 
 if TYPE_CHECKING:
+    from .native import Engine
     from .plugins import Plugins
 
 DIRECTIONS = ("right", "left", "up", "down")
@@ -224,6 +225,7 @@ class Project:
     slopes: bool = False
     shooter_walls: bool = False
     reset_variables: bool = False
+    native: Engine | None = None
 
     @property
     def screen_triggers(self):
@@ -285,7 +287,7 @@ class Project:
         return image
 
 
-def load(path: Path, *, runtime=None) -> Project:
+def load(path: Path, *, runtime=None, native=False, engine: Path | None = None) -> Project:
     from .plugins import Plugins
 
     if path.is_dir():
@@ -338,7 +340,8 @@ def load(path: Path, *, runtime=None) -> Project:
             if parent not in folders:
                 raise CompileError(f"orphaned {kind} resource {items[0].get('id')!r}")
             folders[parent][kind + "s"] = sorted(items, key=order)
-    plugins = Plugins(root, resources, runtime=runtime)
+    native = native or engine is not None
+    plugins = Plugins(root, resources, runtime=runtime, native=native)
     scenes = sorted(resources["scene"], key=order)
     if not 1 <= len(scenes) <= 255:
         raise CompileError("expected 1..255 GB Studio scenes")
@@ -363,6 +366,10 @@ def load(path: Path, *, runtime=None) -> Project:
             raise CompileError("missing engine field id")
         if entry.get("value") is not None:
             project.engine_fields[key] = entry["value"]
+    if native:
+        from .native import prepare
+
+        project.native = prepare(project, engine)
     for i, scene in enumerate(scenes):
         label = f"scene {i} ({scene.get('name') or scene['id']})"
         scene["label"] = label
@@ -372,7 +379,9 @@ def load(path: Path, *, runtime=None) -> Project:
             mode = adapter["base"]
         scene["adapterInit"] = adapter["init"] if adapter else []
         scene["adapterUpdate"] = adapter["update"] if adapter else []
-        if mode not in MODES:
+        if project.native and scene.get("type", "TOPDOWN") in project.native.controllers:
+            mode = "LOGO" if mode == "LOGO" else "NATIVE"
+        elif mode not in MODES:
             project.warn(f"{label}: {scene.get('type')} uses top-down movement")
             mode = "TOPDOWN"
         scene["mode"] = mode

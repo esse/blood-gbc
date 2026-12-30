@@ -65,7 +65,7 @@ Choose a fresh output directory. Review warnings and `import.json` before using 
 | Backgrounds | Opaque PNGs with manual palettes or automatic RGB555 packing. Compressed tile colors and collisions, flips, priority, saved tileset layers and visible layer composition are supported. |
 | Actors | Player and NPC animation states, frames, walking poses, mirroring, pinned actors, visibility, position and facing. [Scripted movement, push, interaction, updates, projectiles, contact and hit scripts](scene-engines.md#actors-and-projectiles) use scene-local actors. |
 | Audio | [UGE and four-channel MOD](music.md), stop, channel mask, music routines 0–3, beep, tone, crash, WAV, Game Boy VGM/VGZ and FX HAMMER effects. |
-| Plugins | [Asset packs, supported JavaScript event helpers, event adapters and scene mappings](plugins.md). |
+| Plugins | [Asset packs, supported JavaScript event helpers, event adapters and scene mappings](plugins.md), plus opt-in [C, SM83 and engine patches](native.md). |
 | Events | Scene and actor start scripts, trigger enter/leave, groups, loops, comments, stop, scene switches, waits, input scripts, four repeating timers, camera controls, engine fields, movement callbacks and the supported parts of reusable scripts and prefabs. |
 | Dialogue | Text pages wrap to 18 columns and three rows. Use **A**, **B** or any key as configured. Numeric placeholders such as `$00$` and `$L0$` display signed decimal values. **Up/Down** move a menu cursor, **A** chooses and **B** cancels when enabled. |
 | Choices | `EVENT_CHOICE` returns 1 for the first option and 0 for the second. `EVENT_MENU` accepts 2–8 plain text options. It returns a one-based index, or 0 on cancellation. |
@@ -92,7 +92,7 @@ The [saved state](../blood_gbc/gbs/history.py) restores the scene, facing and pl
 
 ## Porting differences
 
-Native scene movement uses the [rules and limits below](scene-engines.md). Fonts, transitions, dialogue layout, animation and input timing can differ from GB Studio. The built-in ASCII font displays lowercase with uppercase glyphs. Non-ASCII dialogue characters become `?`. Parallel VM threads, arbitrary expressions, custom native engine code, raw GBVM and unsupported plugin helpers need manual porting. Check `import.json`, then play through each route. A clean strict import establishes that no importer diagnostics were emitted. It cannot certify identical behavior to another engine.
+Native scene movement uses the [rules and limits below](scene-engines.md). Fonts, transitions, dialogue layout, animation and input timing can differ from GB Studio. The built-in ASCII font displays lowercase with uppercase glyphs. Non-ASCII dialogue characters become `?`. Parallel VM threads, arbitrary expressions, native code outside the [supported interface](native.md), raw GBVM and unsupported plugin helpers need manual porting. Check `import.json`, then play through each route. A clean strict import establishes that no importer diagnostics were emitted. It cannot certify identical behavior to another engine.
 
 ## Cartridge limits
 

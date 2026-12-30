@@ -94,6 +94,15 @@ Local labels can form [structured script loops](gb-studio.md#scripts-and-timing)
 
 In the static translator an unsupported helper, file access or unsupported JavaScript construct in the selected code path rejects that invocation before its helper calls are emitted. Editor labels and unused declarations are ignored. Raw VM instructions, imported functions, arbitrary function calls, writes to objects or nonlocal bindings, JavaScript loops and dynamic code are outside this subset. Each module is limited to 256 KiB. Each expansion has a budget of 4,096 translation steps, and the normal 24-level and 16,384-event limits apply to generated scripts.
 
+## Native engine plugins
+
+After running `make setup-native`, use `--native` for trusted C and assembly
+plugins. The [native engine guide](native.md) covers ordered unified patches,
+local engine trees, selected scene controllers, engine fields, and
+`nativeCall` or `_callNative` from JavaScript. Only the optional QuickJS mode
+implements the low-level plugin stack. You can also use declarative adapters
+without either toolchain extension.
+
 ## Custom scene types and event adapters
 
 A native [engine plugin](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/compiler/enginePlugins.ts) can declare a new scene type in `engine/engine.json`. To port its behavior, add `blood-gbc.json` at the plugin root beside `engine/` or `events/`. The following adapter maps the plugin's `GLIDER` scene type to the adventure controller, initializes a flag, and increments a counter each update. It also supplies a replacement for an event named `EVENT_BONUS`.
@@ -131,4 +140,4 @@ A scene may also map directly to a base name such as `"GLIDER": "SHMUP"`. The si
 
 An event may be a bare list of events if it has no defaults. `$arg` inserts one input value and `$children` splices a named block into an event list. Use `{"$entity": "id"}` for the event owner's ID or `{"$scene": "name"}` for a scene name. The same saved fields as in the JavaScript interface are available. Values are data and are never interpolated into Blood source. The adapter takes precedence over a JavaScript event of the same ID in the same folder. Two different plugins declaring the same event or scene type produce an error.
 
-A mapping implements only its selected controller and explicit hooks. The importer cannot infer the behavior of native code, replacement files, patches or version-specific engine variants. Review the adapter against the original plugin and test the resulting ROM.
+A mapping implements only its selected controller and explicit hooks. To apply the original replacement files, patches and version-specific engine variants, enable the native importer. Review the adapter against the original plugin and test the resulting ROM.

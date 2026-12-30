@@ -347,7 +347,11 @@ class Expansion:
         def paths(i):
             return {"true": self.path(arg(i, [])), "false": self.path(arg(i + 1, []))}
 
-        if name in SIMPLE:
+        if name == "nativeCall":
+            if not self.context.get("nativeEnabled"):
+                raise PluginError("nativeCall requires --native and an engine source")
+            self.emit("NATIVE_CALL", function=arg(0), values=arg(1, []))
+        elif name in SIMPLE:
             command, names = SIMPLE[name]
             if len(args) > len(names.split()):
                 raise PluginError(f"extra arguments to {name}")
