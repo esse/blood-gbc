@@ -11,6 +11,12 @@ from pathlib import Path
 from .. import CompileError
 
 DIRECTIONS = ("right", "left", "up", "down")
+ASSET_DIRS = {
+    "background": "backgrounds",
+    "sprite": "sprites",
+    "tileset": "tilesets",
+    "music": "music",
+}
 # Lookup names in the embedded format and folder names under assets/.
 COLLECTIONS = {
     "scene": "scenes",
@@ -23,6 +29,7 @@ COLLECTIONS = {
     "script": "customEvents",
     "variable": "variables",
     "constant": "constants",
+    "music": "music",
 }
 
 
@@ -126,6 +133,8 @@ class Project:
     variables: dict[str, int] = field(default_factory=dict)
     arrays: dict[str, dict] = field(default_factory=dict)
     images: dict = field(default_factory=dict)
+    tracks: dict[str, str] = field(default_factory=dict)
+    routines: list[tuple[int, str]] = field(default_factory=list)
 
     def warn(self, message):
         if message not in self.warnings:
@@ -142,15 +151,11 @@ class Project:
                 return i
         raise CompileError(f"missing scene {key!r}")
 
-    def image(self, kind, key):
-        from PIL import Image
-
-        if (kind, key) in self.images:
-            return self.images[kind, key]
+    def asset_path(self, kind, key):
         item = self.asset(kind, key)
         filename = item.get("filename")
-        if not isinstance(filename, str) or not filename.lower().endswith(".png"):
-            raise CompileError(f"{kind} {key!r} needs a PNG filename")
+        if not isinstance(filename, str) or not filename:
+            raise CompileError(f"{kind} {key!r} needs a filename")
         name = Path(filename.replace("\\", "/"))
         if name.is_absolute() or ".." in name.parts:
             raise CompileError(f"invalid project asset path {filename!r}")
@@ -166,7 +171,17 @@ class Project:
             ):
                 raise CompileError("invalid plugin asset directory")
             folder = root / "plugins" / plugin
-        path = safe_path(root, folder / (kind + "s") / name)
+        return safe_path(root, folder / ASSET_DIRS[kind] / name)
+
+    def image(self, kind, key):
+        from PIL import Image
+
+        if (kind, key) in self.images:
+            return self.images[kind, key]
+        path = self.asset_path(kind, key)
+        filename = path.name
+        if path.suffix.lower() != ".png":
+            raise CompileError(f"{kind} {key!r} needs a PNG filename")
         try:
             with Image.open(path, formats=["PNG"]) as source:
                 w, h = source.size
@@ -206,7 +221,7 @@ def load(path: Path) -> Project:
     if "scenes" not in data:
         children = defaultdict(list)
         folders = {}
-        for folder in ("project", "assets/backgrounds", "assets/sprites", "assets/tilesets"):
+        for folder in ("project", *(f"assets/{name}" for name in ASSET_DIRS.values())):
             for resource in sorted((root / folder).rglob("*.gbsres")):
                 obj = read_json(safe_path(root, resource))
                 kind = obj.get("_resourceType")

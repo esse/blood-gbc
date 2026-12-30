@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .. import CompileError
 from ..driver import new_project
+from ..music import convert
 from .emit import Room, main_module
 from .project import load
 
@@ -40,6 +41,20 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                         "sprite_tiles": len(room.graphics.sprites.bitmap) // 16,
                     }
                 )
+            tracks = {}
+            for key, module in project.tracks.items():
+                where = f"music {key!r}"
+                settings = project.asset("music", key).get("settings", {})
+                text, track = convert(
+                    project.asset_path("music", key),
+                    f"game.{module}",
+                    convert_speed=not settings.get("disableSpeedConversion"),
+                )
+                filename = module + ".blood"
+                (stage / filename).write_text(text)
+                tracks[key] = {"file": filename, **track}
+                for warning in track["warnings"]:
+                    project.warn(f"{where}: {warning}")
             where = "start settings"
             (stage / "main.blood").write_text(main_module(project))
         except (
@@ -61,6 +76,7 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
             "scenes": rooms,
             "variables": project.variables,
             "arrays": project.arrays,
+            "music": tracks,
             "constants": {
                 key: item.get("value") for key, item in project.assets["constant"].items()
             },

@@ -80,7 +80,7 @@ blood-gbc build my-harbor --mbc5 -o build/my-harbor.gbc
 pyboy build/my-harbor.gbc
 ```
 
-The [import guide](docs/gb-studio.md) covers GB Studio 3 embedded projects and 4 split resources. The importer supports top-down movement, scrolling maps, directional walls, sprites, actor interactions, triggers, dialogue, menus, variables and a subset of script events. Inspect `import.json` for the conversion report. Use `--strict` to stop on warnings. Other scene engines, plugins and audio tracks require manual work.
+The [import guide](docs/gb-studio.md) covers GB Studio 3 embedded projects and 4 split resources. The importer supports top-down movement, scrolling maps, directional walls, sprites, actor interactions, triggers, dialogue, menus, variables and a subset of script events. Inspect `import.json` for the conversion report. Use `--strict` to stop on warnings. The [tracker converter](docs/music.md) supports UGE and four-channel MOD. Other scene engines and plugins still require manual work.
 
 ## Scope
 

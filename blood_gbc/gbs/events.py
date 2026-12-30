@@ -300,6 +300,30 @@ class Events:
             return self.menu(cmd, args)
         if cmd == "EVENT_AWAIT_INPUT":
             return [f"game.await_input({buttons(args)})"]
+        if cmd == "EVENT_MUSIC_PLAY":
+            key = args.get("musicId")
+            self.project.asset("music", key)
+            tracks = self.project.tracks
+            module = tracks.setdefault(key, f"track{len(tracks)}")
+            return [f"game.{module}.play({int(bool(args.get('loop')))})"]
+        if cmd == "EVENT_MUSIC_STOP":
+            return ["gbc.Console.music_stop()"]
+        if cmd == "EVENT_MUTE_CHANNEL":
+            active = args.get("channels", [])
+            if not isinstance(active, list):
+                raise CompileError("expected an array of active music channels")
+            mask = sum({1 << number(i, "music channel", 3) for i in active})
+            return [f"gbc.Console.music_channels({mask})"]
+        if cmd == "EVENT_SET_MUSIC_ROUTINE":
+            slot = number(args.get("routine", 0), "music routine", 3)
+            body = self.block(children.get("true", []), depth + 1)
+            handlers = self.project.routines
+            if len(handlers) >= 255:
+                raise CompileError("too many music routines (maximum 255)")
+            room = self.project.scene_index(self.scene["id"])
+            name = self.add_function(body, public=True)
+            handlers.append((slot, f"game.room{room}.{name}"))
+            return [f"g.routines[{slot}] = {len(handlers)}"]
         if cmd == "EVENT_ARRAY_SET":
             name, length = self.array(args.get("array"))
             values = args.get("values", [])
@@ -480,15 +504,20 @@ class Events:
         body = self.block(obj.get(key, []))
         if not body:
             return []
+        name = self.add_function(body)
+        return [f"{name}(mut g)", "if g.next { return }"]
+
+    def add_function(self, body, public=False):
         name = f"event_{len(self.functions)}"
+        prefix = "pub " if public else ""
         self.functions.append(
             "\n".join(
                 [
                     "@overflow(wrap)",
-                    f"fn {name}(mut g: game.World) needs {{ gbc.Console }} {{",
+                    f"{prefix}fn {name}(mut g: game.World) needs {{ gbc.Console }} {{",
                     *["    " + line for line in body],
                     "}",
                 ]
             )
         )
-        return [f"{name}(mut g)", "if g.next { return }"]
+        return name

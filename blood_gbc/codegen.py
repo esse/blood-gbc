@@ -14,6 +14,7 @@ from .font import font_bytes
 from .heap import generate as generate_heap
 from .heap import heap_call
 from .ir import Layout, callee, display_name, entry_point, load_ir, reachable
+from .music import stream
 from .storage import Frame, allocate, memory_sections
 
 # A packed argument buffer is shared with the leaf routines in runtime.asm.
@@ -25,7 +26,15 @@ SCENE_ABI = {
     "gbc_clear_sprites": "void ()",
     "gbc_metasprite": "void (i8, i8, i8, ptr, i32)",
 }
+MUSIC_ABI = {
+    "gbc_music_play": "void (ptr, i32, i8)",
+    "gbc_music_stop": "void ()",
+    "gbc_music_active": "i8 ()",
+    "gbc_music_channels": "void (i8)",
+    "gbc_music_cues": "i8 ()",
+}
 ABI = {
+    **MUSIC_ABI,
     **SCENE_ABI,
     "gbc_present": "void ()",
     "gbc_screen_off": "void ()",
@@ -70,14 +79,14 @@ TRAPS = {
 }
 
 
-def literal_bytes(g: llvm.ValueRef) -> bytes:
+def literal_bytes(g: llvm.ValueRef, limit=32768) -> bytes:
     # llvmlite exposes global initializers only through LLVM's canonical printer.
     text = str(g)
     match = re.search(r'constant \[(\d+) x i8\] (?:c"((?:[^"\\]|\\.)*)"|zeroinitializer)', text)
     if not match:
         raise CompileError(f"unsupported global data @{g.name}; use a byte literal")
     size = int(match[1])
-    if size > 32768:
+    if size > limit:
         raise CompileError(f"literal @{g.name} is too large for this cartridge")
     if match[2] is None:
         return bytes(size)
@@ -103,6 +112,8 @@ class Lowering(Asm):
         self.recursive = any(f.group is not None for f in frames.values())
         self.literals = {}
         self.scenes = False
+        self.music = False
+        self.tracks = {}
         self.strings = False
         self.heap = False
         self.floating = False
@@ -346,6 +357,10 @@ class Lowering(Asm):
             generate_heap(self, operation, out, [self.value(arg) for arg in args])
         elif name in ABI:
             self.scenes |= name in SCENE_ABI
+            self.music |= name in MUSIC_ABI
+            if name == "gbc_music_play":
+                self.play_track(*args)
+                return
             if name.startswith("gbc_save_") and not self.banked:
                 raise CompileError(f"{name} requires --mbc5 for battery-backed RAM")
             offset = 0
@@ -385,6 +400,21 @@ class Lowering(Asm):
             intrinsic(self, name, out, *map(self.value, args))
         else:
             raise CompileError(f"unavailable host function @{name}; use the gbc.Console ABI")
+
+    def play_track(self, source, length, looping):
+        if (
+            source.value_kind != llvm.ValueKind.global_variable
+            or length.value_kind != llvm.ValueKind.constant_int
+        ):
+            raise CompileError("music_play requires a complete, constant music byte literal")
+        raw = literal_bytes(self.globals[source.name], stream.MAX_LITERAL + 1)
+        size = length.get_constant_value()
+        if size > len(raw):
+            raise CompileError("music data exceeds its source literal")
+        data = stream.decode(raw[:size])
+        label = self.tracks.setdefault(data, f"Track{len(self.tracks)}")
+        self.load(self.value(looping))
+        self.emit(f"ld hl, {label}", f"ld bc, BANK({label})", "call gbc_music_play")
 
     def cast(self, ins, out, arg):
         src = self.value(arg)
@@ -512,7 +542,11 @@ def emit_program(module, functions, layout, banked) -> str:
     for label, data in asm.literals.values():
         asm.label(label)
         asm.lines.extend(data_lines(data))
+    for data, label in asm.tracks.items():
+        asm.lines.extend(stream.assemble(label, data, banked))
     runtime = Path(__file__).with_name("runtime.asm").read_text()
+    if asm.music:
+        runtime = "DEF MUSIC EQU 1\n" + runtime + Path(__file__).with_name("music.asm").read_text()
     if asm.scenes:
         runtime = (
             "DEF SCENES EQU 1\n" + runtime + Path(__file__).with_name("scenes.asm").read_text()

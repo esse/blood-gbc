@@ -16,7 +16,7 @@ test = ["pytest>=8,<10", "pyboy==2.9.1", "numpy>=1.26", "ruff>=0.15"]
 blood-gbc = "blood_gbc.cli:main"
 
 [tool.setuptools]
-packages = ["blood_gbc", "blood_gbc.gbs"]
+packages = ["blood_gbc", "blood_gbc.gbs", "blood_gbc.music"]
 
 [tool.setuptools.package-data]
 blood_gbc = ["*.asm", "sdk/*.blood", "template/*.blood"]

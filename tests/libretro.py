@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes as c
 import os
+import struct
 from pathlib import Path
 
 import numpy as np
@@ -48,7 +49,7 @@ def find_core(name: str) -> Path | None:
 class Libretro:
     """One libretro core instance per process. Memory views expire on close."""
 
-    def __init__(self, path: Path, rom: Path):
+    def __init__(self, path: Path, rom: Path, *, capture_audio=False):
         self.core = c.CDLL(str(path.resolve()))
         self.core.retro_get_memory_data.restype = c.c_void_p
         self.core.retro_get_memory_size.restype = c.c_size_t
@@ -57,6 +58,7 @@ class Libretro:
         self.callbacks = []
         self.pixel_format = 0
         self.video = None
+        self.audio = bytearray() if capture_audio else None
 
         def register(name, fn, result, *args):
             callback = c.CFUNCTYPE(result, *args)(fn)
@@ -65,8 +67,8 @@ class Libretro:
 
         register("environment", self.environment, c.c_bool, c.c_uint, c.c_void_p)
         register("video_refresh", self.capture, None, c.c_void_p, c.c_uint, c.c_uint, c.c_size_t)
-        register("audio_sample", lambda *_: None, None, c.c_int16, c.c_int16)
-        register("audio_sample_batch", lambda _, count: count, c.c_size_t, c.c_void_p, c.c_size_t)
+        register("audio_sample", self.sample, None, c.c_int16, c.c_int16)
+        register("audio_sample_batch", self.batch, c.c_size_t, c.c_void_p, c.c_size_t)
         register("input_poll", lambda: None, None)
         register(
             "input_state",
@@ -135,6 +137,15 @@ class Libretro:
         if not ptr or not size:
             raise RuntimeError("no cartridge save RAM")
         return (c.c_uint8 * size).from_address(ptr)
+
+    def sample(self, left, right):
+        if self.audio is not None:
+            self.audio.extend(struct.pack("=hh", left, right))
+
+    def batch(self, data, count):
+        if self.audio is not None and data:
+            self.audio.extend(c.string_at(data, count * 4))
+        return count
 
     def capture(self, pixels, width, height, pitch):
         if pixels:

@@ -32,7 +32,7 @@ A console call packs arguments into `wArgs` in declaration order. The service ro
 * Fixed arrays, structs, tuples, option values, slices and generic specializations work when their reachable operations lower to the supported IR. Automatic promotion of [read-only byte arrays](../blood_gbc/constants.py) requires a complete entry-block initializer and non-escaping uses by read-only console calls. Other arrays may consume WRAM.
 * The maximum static call depth is 96 components for ROM-only and 32 for MBC5. Recursive programs check the CPU stack at each function entry. The heap and recursive frames also check one another's bounds. See [runtime behavior](runtime.md) for sizing and examples.
 * Variable-size LLVM stack allocations, indirect calls and dependencies on the host OS or task runtime are unsupported. Use a heap vector for variable-size storage.
-* The SDK uses a single display loop with interrupts disabled. It has no preemptive tasks, garbage collector or OS. This backend is pinned to the current Blood export conventions.
+* The SDK uses a single display loop. Only the optional [music player](music.md) enables the VBlank interrupt. It has no preemptive tasks, garbage collector or OS. This backend is pinned to the current Blood export conventions.
 
 | Address range | Use |
 | --- | --- |

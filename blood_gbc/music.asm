@@ -1,0 +1,196 @@
+; Only cartridges with music use the VBlank interrupt. Playback can interrupt
+; ROMX code, but never shadow OAM publication. No callback enters Blood here.
+PUSHS
+SECTION "Music interrupt", ROM0[$40]
+    jp MusicInterrupt
+SECTION "Music state", WRAM0[$c0f0]
+wMusicActive: ds 1
+wMusicLoop: ds 1
+wMusicDelay: ds 1
+wMusicCues: ds 1
+wMusicPtr: ds 2
+wMusicBank: ds 2
+wMusicPan: ds 1
+wMusicMute: ds 1
+POPS
+
+; HL = first packet, BC = ROM bank, A = loop flag. A validated stream never
+; retains an address in a Blood stack frame or a borrowed WRAM buffer.
+gbc_music_play:
+    di
+    ld [wMusicLoop], a
+    ld a, l
+    ld [wMusicPtr], a
+    ld a, h
+    ld [wMusicPtr + 1], a
+    ld a, c
+    ld [wMusicBank], a
+    ld a, b
+    ld [wMusicBank + 1], a
+    xor a
+    ldh [$ff26], a
+    ld [wMusicCues], a
+    ldh [$ff0f], a
+    ld a, $80
+    ldh [$ff26], a
+    ld a, $77
+    ldh [$ff24], a
+    ld a, $ff
+    call MusicPan
+    ld a, 1
+    ld [wMusicActive], a
+    ld [wMusicDelay], a
+    ld [$ffff], a
+    ei
+    ret
+
+gbc_music_active:
+    ld a, [wMusicActive]
+    ret
+
+gbc_music_channels:
+    di
+    ld a, [wArgs]
+    cpl
+    and 15
+    ld b, a
+    swap a
+    or b
+    ld [wMusicMute], a
+    ld a, [wMusicPan]
+    call MusicPan
+    ei
+    ret
+
+MusicPan:
+    ld [wMusicPan], a
+    ld c, a
+    ld a, [wMusicMute]
+    cpl
+    and c
+    ldh [$ff25], a
+    ret
+
+gbc_music_cues:
+    di
+    ld a, [wMusicCues]
+    ld b, a
+    xor a
+    ld [wMusicCues], a
+    ld a, b
+    ei
+    ret
+
+gbc_music_stop:
+    di
+    xor a
+    ld [wMusicCues], a
+MusicEnd:
+    xor a
+    ld [$ffff], a
+    ld [wMusicActive], a
+    ldh [$ff26], a
+    ret
+
+MusicInterrupt:
+    push af
+    push hl
+    ld hl, wMusicDelay
+    dec [hl]
+    jr nz, .done
+    push bc
+    push de
+IF DEF(BANKED)
+    ld a, [wBank]
+    ld c, a
+    ld a, [wBank + 1]
+    ld b, a
+    push bc
+    call MusicSelect
+ENDC
+    call MusicTick
+IF DEF(BANKED)
+    pop bc
+    call SelectBank
+ENDC
+    pop de
+    pop bc
+.done:
+    pop hl
+    pop af
+    reti
+
+IF DEF(BANKED)
+MusicSelect:
+    ld a, [wMusicBank]
+    ld c, a
+    ld a, [wMusicBank + 1]
+    ld b, a
+    jp SelectBank
+ENDC
+
+MusicTick:
+    ld a, [wMusicPtr]
+    ld l, a
+    ld a, [wMusicPtr + 1]
+    ld h, a
+.read:
+    ld a, [hli]
+    or a
+    jr nz, .packet
+    ; A zero delay introduces a linker-generated far continuation or loop.
+    ld a, [hli]
+    or a
+    jr nz, .jump
+    ld a, [wMusicLoop]
+    or a
+    jp z, MusicEnd
+.jump:
+    ld a, [hli]
+    ld e, a
+    ld a, [hli]
+    ld d, a
+IF DEF(BANKED)
+    ld a, [hli]
+    ld [wMusicBank], a
+    ld a, [hl]
+    ld [wMusicBank + 1], a
+    call MusicSelect
+ENDC
+    ld h, d
+    ld l, e
+    jr .read
+.packet:
+    ld [wMusicDelay], a
+    ld a, [hli]
+    ld b, a
+    or a
+    jr z, .store
+.write:
+    ld a, [hli]
+    ld c, a
+    cp $25
+    jr z, .pan
+    or a
+    ld a, [hli]
+    jr z, .cue
+    ldh [c], a
+.next:
+    dec b
+    jr nz, .write
+.store:
+    ld a, l
+    ld [wMusicPtr], a
+    ld a, h
+    ld [wMusicPtr + 1], a
+    ret
+.cue:
+    ld c, a
+    ld a, [wMusicCues]
+    or c
+    ld [wMusicCues], a
+    jr .next
+.pan:
+    ld a, [hli]
+    call MusicPan
+    jr .next

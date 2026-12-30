@@ -211,6 +211,7 @@ pub fn main() {
                 previous = gbc.Console.buttons()
             } else {
                 idle(mut g)
+                // MUSIC_UPDATE
                 let keys = gbc.Console.buttons()
                 let pressed = keys & (keys ^ previous)
                 previous = keys

@@ -24,6 +24,13 @@ def main(argv=None) -> int:
         "-o", "--output", type=Path, help="defaults to the source with a .blood suffix"
     )
     art.add_argument("--check", action="store_true", help="check the output without changing it")
+    music = sub.add_parser("music", help="convert a .uge or four-channel .mod to a Blood module")
+    music.add_argument("source", type=Path)
+    music.add_argument("--namespace", default="game.music", help="module name (default game.music)")
+    music.add_argument("-o", "--output", type=Path, help="output .blood path")
+    music.add_argument("--check", action="store_true", help="check an existing generated module")
+    music.add_argument("--strict", action="store_true", help="reject tracker warnings")
+    music.add_argument("--no-speed-conversion", action="store_true", help="keep MOD ticks per row")
     importer = sub.add_parser("import-gbs", help="convert a GB Studio project to editable Blood")
     importer.add_argument("source", type=Path, help=".gbsproj file or its directory")
     importer.add_argument("directory", type=Path, help="new Blood package directory")
@@ -70,6 +77,24 @@ def main(argv=None) -> int:
             generate(args.source, output, args.namespace, args.check)
             if not args.check:
                 print(f"{output}  call {args.namespace}.load() before presenting the scene")
+        elif args.command == "music":
+            from .music import generate
+
+            output = args.output or args.source.with_suffix(".blood")
+            report = generate(
+                args.source,
+                output,
+                args.namespace,
+                check=args.check,
+                strict=args.strict,
+                convert_speed=not args.no_speed_conversion,
+            )
+            for warning in report["warnings"]:
+                print(f"warning: {warning}", file=sys.stderr)
+            if not args.check:
+                print(
+                    f"{output}  {report['frames']} frames, {report['bytes']} bytes  call {args.namespace}.play(1)"
+                )
         elif args.command == "doctor":
             import llvmlite
 

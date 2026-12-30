@@ -97,6 +97,8 @@ Inside the service block, call `game.art.load()`, then `gbc.Console.cell(9, 8, g
 
 ## Sound, saves and debugging
 
+For four-channel music, use [the tracker converter](music.md). The console also provides two short hardware sound effects.
+
 * `pulse(period, length, volume)` starts a square-wave cue on channel 2. `period` is an 11-bit hardware value in 0–2047. Higher values produce higher pitches.
 * `noise(polynomial, length, volume)` starts channel 4 using the supplied NR43 byte. Both channels use a falling envelope. Length is 1–64 ticks at 256 Hz, volume is 0–15. `silence()` turns the sound hardware off.
 * With `--mbc5`, `save_write(offset, value)` and `save_read(offset)` access 32 KiB of SRAM. The offset is a `u16` in 0–32767. Save RAM may contain arbitrary data on first boot. The [counter](../examples/counter/main.blood) validates a marker, version and a complementary byte. An emulator must flush its save file for data to survive closing the process.

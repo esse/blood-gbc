@@ -1,4 +1,4 @@
-; Blood CGB runtime. Normal CPU speed, interrupts disabled, resident in bank 0.
+; Normal CPU speed, resident in bank 0. Only music enables VBlank interrupts.
 DEF rP1   EQU $ff00
 DEF rLCDC EQU $ff40
 DEF rSTAT EQU $ff41
@@ -242,12 +242,23 @@ gbc_screen_off:
     ldh a, [rLCDC]
     bit 7, a
     ret z
+IF DEF(MUSIC)
+    di
+ENDC
     call WaitBlank
     xor a
     ldh [rLCDC], a
+IF DEF(MUSIC)
+    ei
+ENDC
     ret
 
 gbc_present:
+IF DEF(MUSIC)
+    ; Publish OAM, scroll and window first. The pending VBlank interrupt
+    ; services the APU immediately afterwards, even on a busy display frame.
+    di
+ENDC
     ldh a, [rLCDC]
     bit 7, a
     call nz, WaitBlank
@@ -272,9 +283,17 @@ ENDC
     ldh [rLCDC], a
     ld hl, wFrames
     inc [hl]
+IF DEF(MUSIC)
+    jr nz, .done
+ELSE
     ret nz
+ENDC
     inc hl
     inc [hl]
+.done:
+IF DEF(MUSIC)
+    ei
+ENDC
     ret
 
 gbc_scroll:
@@ -321,7 +340,7 @@ gbc_write:
     ld [hl], a
     ret
 
-; No interrupts. Access immediately in mode 0/1, or while LCD is off.
+; Access immediately in mode 0/1, or while LCD is off.
 MACRO WAIT_VRAM
 .wait\@:
     ldh a, [rSTAT]
@@ -578,6 +597,11 @@ Envelope:
     swap a
     or 2
     ld c, a
+IF DEF(MUSIC)
+    ld a, [wMusicActive]
+    or a
+    ret nz
+ENDC
     ld a, $80
     ldh [$ff26], a
     ld a, $77
@@ -618,6 +642,10 @@ gbc_noise:
     ret
 
 gbc_silence:
+IF DEF(MUSIC)
+    jp gbc_music_stop
+ELSE
     xor a
     ldh [$ff26], a
     ret
+ENDC

@@ -90,6 +90,22 @@ def main_module(project):
     for array in project.arrays.values():
         length = array["length"]
         fields.append((array["field"], f"[i16; {length}]", f"[0; {length}]"))
+    music = ""
+    handlers = ""
+    if project.routines:
+        fields.append(("routines", "[u8; 4]", "[0; 4]"))
+        body = ["let pending = gbc.Console.music_cues()"]
+        for i, (slot, target) in enumerate(project.routines, start=1):
+            body.extend(
+                [
+                    f"if pending & {1 << slot} != 0 && g.routines[{slot}] == {i} {{",
+                    f"    {target}(mut g)",
+                    "    if g.next { return }",
+                    "}",
+                ]
+            )
+        handlers = "\n\n" + function("music_update", "mut g: World", body)
+        music = "music_update(mut g)\n                if g.next { continue }"
     declaration = "\n".join(
         [
             f"const STEP: u8 = {int(speed)}",
@@ -110,7 +126,8 @@ def main_module(project):
     return (
         source.replace("// WORLD_DECLARATION", declaration)
         .replace("// WORLD_INITIALIZER", initial)
-        .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)))
+        .replace("// MUSIC_UPDATE", music)
+        .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)) + handlers)
     )
 
 
