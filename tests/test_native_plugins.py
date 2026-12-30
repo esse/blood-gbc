@@ -107,6 +107,48 @@ def flight(tmp):
     return p
 
 
+@needs_sdcc
+def test_unused_engine_sources_and_patches_are_excluded_but_shared_files_remain(tmp_path):
+    source = flight(tmp_path)
+    folder = tmp_path / "plugins/Spare/engine"
+    write(
+        folder / "engine.json",
+        {
+            "sceneTypes": [
+                {
+                    "key": "SPARE",
+                    "files": [
+                        "src/states/spare.c",
+                        "include\\states\\spare.h",
+                        "src/states/glider.c",
+                        "src/shared.c",
+                    ],
+                }
+            ],
+            "bloodGbc": {"sources": ["src/shared.c"]},
+        },
+    )
+    write(folder / "src/states/spare.c.patch", "this missing controller is unused")
+    write(folder / "include/states/spare.h", "#error unused header")
+    write(folder / "src/shared.c", "int shared(void) { return 7; }\n")
+    write(
+        folder / "src/shared.c.patch",
+        "@@ -1 +1 @@\n-int shared(void) { return 7; }\n+int shared(void) { return 9; }\n",
+    )
+    port = tmp_path / "port"
+    report = import_project(source, port, native=True, javascript=True, strict=True)["native"]
+    record = next(p for p in report["plugins"] if p["plugin"] == "Spare")
+    assert record["unused"] == ["include/states/spare.h", "src/states/spare.c.patch"]
+    assert not (port / "native/include/states/spare.h").exists()
+    assert "return 9" in (port / "native/src/shared.c").read_text()
+    assert "launch = 5" in (port / "native/src/states/glider.c").read_text()
+    data = json.loads(source.read_text())
+    data["scenes"][1]["type"] = "SPARE"
+    write(source, data)
+    with pytest.raises(CompileError, match="missing patch target src/states/spare.c"):
+        import_project(source, tmp_path / "active", native=True, javascript=True)
+
+
 @pytest.fixture(scope="module")
 def cart(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("flight")

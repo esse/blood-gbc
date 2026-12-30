@@ -149,8 +149,12 @@ to rebuild just the image. Reimport to apply edits to original plugin files.
    by name. It selects the first matching `engineAltRules` variant under
    `engineAlt/`. Conditions support npm version ranges against the saved
    project version, the base manifest's `engineVersion` and `additionalPlugins`.
-2. Each plugin's `engine/` tree overlays the base. Replacing another plugin's
-   file produces a warning. A strict import rejects warnings.
+2. The importer skips [files used only by inactive scene types](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/src/lib/compiler/ejectBuild.ts#L116-L140)
+   and their patches. It uses the manifest's `sceneTypes[].files` lists and
+   keeps files shared with active scenes or named in `bloodGbc.sources`.
+   Check `native.plugins[].unused` in the import report for omitted plugin files.
+   The remaining files overlay the base. Replacing another plugin's file
+   produces a warning. A strict import rejects warnings.
 3. After the overlays, the importer applies each single-file unified diff in
    plugin order. A file named `engine/src/states/topdown.c.patch` targets
    `src/states/topdown.c`. Diff headers cannot redirect a patch. An intact,

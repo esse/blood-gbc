@@ -95,43 +95,11 @@ def manifest(path):
     return read_json(spec) if spec.is_file() else {}
 
 
-def prepare(project, engine: Path | None):
-    root = project.path.parent
-    base = engine or safe_path(root, root / "assets/engine")
-    have_base = bool(engine) or base.exists()
-    sources = read_tree(base) if have_base else {}
-    if any(n.endswith(".patch") for n in sources):
-        raise CompileError("the base engine must contain sources, not pending patches")
-    sources.setdefault("src/blood.c", BASE)
-    tree = Tree(sources)
-    metadata = manifest(base) if have_base else {}
-    base_version = metadata.get("version")
-    layers, specs, selected = [], [], []
-    names = set(project.plugins.inventory)
-    for name, folder, meta in sorted(
-        project.plugins.engines, key=lambda x: (x[2].get("order", 0), x[0].casefold(), x[0])
-    ):
-        path = alternate(folder, meta, names, project.version, base_version)
-        files = read_tree(path)
-        if any(path.rglob("*.asm")):
-            raise CompileError(f"plugin {name}: native assembly requires ASxxxx .s files")
-        layers.append((name, files))
-        specs.append(manifest(path))
-        selected.append(
-            {
-                "plugin": name,
-                "order": meta.get("order", 0),
-                "directory": path.relative_to(folder.parent).as_posix(),
-            }
-        )
-    tree.merge(layers)
-    for warning in tree.warnings:
-        project.warn(warning)
-    # A full ejected GBVM tree supplies patch baselines and state sources. Its
-    # startup code, interrupt handlers and interpreter cannot own the Blood ROM.
-    states = {}
-    extras = set()
-    for spec in (metadata, *specs):
+def select_files(project, manifests):
+    """Resolve shared files before overlays. A patch can target a file from a later plugin."""
+    used = {scene.get("type", "TOPDOWN") for scene in project.scenes}
+    states, groups, extras = {}, {}, set()
+    for spec in manifests:
         project.plugins.add_constants(spec)
         for state in objects(spec.get("sceneTypes", []), "engine sceneTypes"):
             key = identifier(state.get("key"), "scene type")
@@ -141,21 +109,76 @@ def prepare(project, engine: Path | None):
             raise CompileError("invalid engine.json bloodGbc.sources")
         for filename in options.get("sources", []):
             check_path(filename)
-            if filename not in tree.files:
-                raise CompileError(f"missing engine source {filename}")
             extras.add(filename)
-    groups = {}
+    required = extras | {"src/blood.c"}
+    unused = set()
     for key, state in states.items():
         items = state.get("files", [])
         if not isinstance(items, list) or not all(isinstance(n, str) for n in items):
             raise CompileError(f"invalid engine files for {key}")
-        groups[key] = {n for n in items if n.endswith((".c", ".s"))}
+        files = {path.replace("\\", "/") for path in items}
+        for path in files:
+            check_path(path)
+        groups[key] = {n for n in files if n.endswith((".c", ".s"))}
+        (required if key in used else unused).update(files)
+    # An active controller may also be found by its conventional filename.
+    for key in used:
+        for ext in (".c", ".s"):
+            required.add(f"src/states/{key.lower()}{ext}")
+    return used, states, groups, extras, unused - required
+
+
+def prepare(project, engine: Path | None):
+    root = project.path.parent
+    base = engine or safe_path(root, root / "assets/engine")
+    have_base = bool(engine) or base.exists()
+    sources = read_tree(base) if have_base else {}
+    if any(n.endswith(".patch") for n in sources):
+        raise CompileError("the base engine must contain sources, not pending patches")
+    sources.setdefault("src/blood.c", BASE)
+    metadata = manifest(base) if have_base else {}
+    base_version = metadata.get("version")
+    layers, specs, selected = [], [], []
+    names = set(project.plugins.inventory)
+    for name, folder, meta in sorted(
+        project.plugins.engines, key=lambda x: (x[2].get("order", 0), x[0].casefold(), x[0])
+    ):
+        path = alternate(folder, meta, names, project.version, base_version)
+        layers.append((name, path))
+        specs.append(manifest(path))
+        selected.append(
+            {
+                "plugin": name,
+                "order": meta.get("order", 0),
+                "directory": path.relative_to(folder.parent).as_posix(),
+            }
+        )
+    used, states, groups, extras, unused = select_files(project, (metadata, *specs))
+    tree = Tree({n: text for n, text in sources.items() if n not in unused})
+    active = []
+    for (name, path), record in zip(layers, selected, strict=True):
+        if any(p.relative_to(path).as_posix() not in unused for p in path.rglob("*.asm")):
+            raise CompileError(f"plugin {name}: native assembly requires ASxxxx .s files")
+        files = read_tree(path)
+        omitted = sorted(n for n in files if n.removesuffix(".patch") in unused)
+        if omitted:
+            record["unused"] = omitted
+            for n in omitted:
+                del files[n]
+        active.append((name, files))
+    tree.merge(active)
+    for warning in tree.warnings:
+        project.warn(warning)
+    # A full ejected GBVM tree supplies patch baselines and state sources. Its
+    # startup code, interrupt handlers and interpreter cannot own the Blood ROM.
+    for filename in sorted(extras):
+        if filename not in tree.files:
+            raise CompileError(f"missing engine source {filename}")
     for path in tree.files:
         if path.startswith("src/states/") and path.endswith((".c", ".s")):
             stem = Path(path).stem
             if NAME.fullmatch(stem):
                 groups.setdefault(stem.upper(), set()).add(path)
-    used = {scene.get("type", "TOPDOWN") for scene in project.scenes}
     controllers = {}
     claimed = set().union(*groups.values())
     chosen = set(tree.owners).difference(claimed) | extras
