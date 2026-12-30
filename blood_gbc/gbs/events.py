@@ -66,6 +66,15 @@ class Unsupported(Exception):
     """Report one unrepresentable command without executing any of its children."""
 
 
+def parse_expression(source):
+    # Handle a malformed expression like any other unsupported ScriptValue.
+    # The enclosing event must be skipped as a unit, including its branches.
+    try:
+        return expressions.parse(source)
+    except CompileError as exc:
+        raise Unsupported(str(exc)) from exc
+
+
 def update(lhs, op, rhs, *, loop=False):
     if op in ("/", "%"):
         # Widen before signed division so -32768 / -1 wraps to -32768.
@@ -230,7 +239,7 @@ class Events:
             if kind == "variable":
                 return self.variable(value, depth)
             if kind == "expression":
-                return self.expr(expressions.parse(value.get("value")), depth + 1)
+                return self.expr(parse_expression(value.get("value")), depth + 1)
             if kind == "direction":
                 name = value.get("value")
                 if name not in actors.DIRECTIONS:
@@ -283,7 +292,7 @@ class Events:
         if command == "EVENT_IF":
             return f"{self.expr(args.get('condition'))} != 0"
         if command == "EVENT_IF_EXPRESSION":
-            return f"{self.expr(expressions.parse(args.get('expression', '0')))} != 0"
+            return f"{self.expr(parse_expression(args.get('expression', '0')))} != 0"
         if command == "EVENT_IF_SAVED_DATA":
             return f"game.saved_record({checkpoints.slot(self.project, args)}) != 0"
         if command == "EVENT_IF_INPUT":
@@ -655,7 +664,7 @@ class Events:
             return ["game.reset_variables(mut g)"]
         if cmd == "EVENT_VARIABLE_MATH_EVALUATE":
             target = self.variable(args.get("variable"))
-            return [f"{target} = {self.expr(expressions.parse(args.get('expression', '0')))}"]
+            return [f"{target} = {self.expr(parse_expression(args.get('expression', '0')))}"]
         if cmd == "EVENT_DATA_TABLE":
             return expressions.data_table(self, args)
         if cmd == "EVENT_RATE_LIMIT":

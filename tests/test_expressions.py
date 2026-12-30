@@ -38,6 +38,23 @@ def test_bad_expression(text):
         parse(text)
 
 
+def test_invalid_expressions_skip_whole_events_and_fail_strict_import(tmp_path):
+    def assign(text):
+        return command("VARIABLE_MATH_EVALUATE", variable="0", expression=text)
+
+    branch = command("IF_EXPRESSION", expression="3 +")
+    branch["children"] = {"true": [assign("1234")], "false": [assign("4321")]}
+    source = embedded(tmp_path, scene={"script": [branch, assign("bad()"), assign("42")]})
+    report = import_project(source, tmp_path / "game")
+    warnings = "\n".join(report["warnings"])
+    assert "skipped EVENT_IF_EXPRESSION" in warnings
+    assert "skipped EVENT_VARIABLE_MATH_EVALUATE" in warnings
+    room = (tmp_path / "game/room0.blood").read_text()
+    assert "1234i16" not in room and "4321i16" not in room and "g.vars[0] = 42i16" in room
+    with pytest.raises(CompileError, match="EVENT_IF_EXPRESSION"):
+        import_project(source, tmp_path / "strict", strict=True)
+
+
 def test_expression_precedence_and_variables():
     parsed = parse("$L1$[$0003$ + 1] + 2 * -@id@ < 10 && !false || TRUE")
     assert parsed["type"] == "or"
