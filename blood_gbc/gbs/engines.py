@@ -400,6 +400,16 @@ def configure(source, project):
         # show() gets the on-screen position including intermediate grid steps.
         # y wraps at the top edge, so undo the sprite offset before widening it.
         debug += ["let px = cx + x.to_u16()", "let py = cy + (y + 8).to_u16()"]
+        if any(scene.get("scrollBounds") for scene in project.scenes):
+            debug += [
+                "if g.engine >= ADVENTURE {",
+                "    px = (g.fx >> 4).to_u16()",
+                "    py = (g.fy >> 4).to_u16()",
+                "} else {",
+                "    if g.x < g.camera_x || g.x >= g.camera_x + 20 { px = (g.x.to_u16() << 3) + g.offset_x.to_u16() }",
+                "    if g.y < g.camera_y || g.y >= g.camera_y + 18 { py = (g.y.to_u16() << 3) + g.offset_y.to_u16() }",
+                "}",
+            ]
         for i, value in enumerate(("px", "py", "cx", "cy")):
             debug.append(f"gbc.Console.write({8 + i * 2}, {value}.to_u8())")
             debug.append(f"gbc.Console.write({9 + i * 2}, ({value} >> 8).to_u8())")

@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import actors, animations, engines, shots
+from . import actors, animations, camera, engines, shots
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -90,6 +90,7 @@ def main_module(project):
     fields.extend(engines.fields(project))
     fields.extend(animations.fields(project))
     fields.extend(actors.fields(project, count))
+    fields.extend((f"bound_{edge}", "u8", 0) for edge in camera.EDGES)
     if n := project.script_words:
         fields.append(("arguments", f"[i16; {n}]", f"[0; {n}]"))
     fields.extend(shots.fields(project, count))
@@ -180,6 +181,7 @@ class Room:
         self.scene = project.scenes[index]
         self.graphics = Graphics(project, self.scene)
         self.bg = self.graphics.bg
+        self.bounds = camera.bounds(self.scene, self.bg.width, self.bg.height)
         self.events = Events(project, self.scene, self.graphics.ui)
         self.functions = []
         self.bodies = {name: [] for name, _, _ in DISPATCH}
@@ -400,9 +402,10 @@ class Room:
         draw = self.bodies["scene_draw"]
         draw.append("let first = 0u8")
         if self.scene["mode"] != "LOGO":
+            visible = camera.visible(self.scene)
             if None in plans.used:
                 self.animated(None, plans.used[None])
-                draw.append("if g.player_visible { first = player(mut g, first, x, y, walking) }")
+                draw.append(f"if {visible} {{ first = player(mut g, first, x, y, walking) }}")
             else:
                 item = plans.player
                 frames = self.graphics.frames(item["spriteSheetId"], item["paletteId"], player=True)
@@ -413,7 +416,7 @@ class Room:
                     )
                     draw.extend(
                         [
-                            "if g.player_visible {",
+                            f"if {visible} {{",
                             f"    let pose = {pose}",
                             f"    first = {name}(first, x, y, pose, g.tick)",
                             "}",
@@ -433,6 +436,8 @@ class Room:
         if self.project.modes != {"TOPDOWN"}:
             setup.append(f"g.engine = {engines.MODES.index(self.scene['mode'])}")
         setup += [f"g.width = {self.bg.width}", f"g.height = {self.bg.height}"]
+        for edge, limit in zip(camera.EDGES, self.bounds, strict=True):
+            setup.append(f"g.bound_{edge} = {limit}")
         if len(self.scene["actors"]) > 255:
             raise CompileError("a room cannot have more than 255 actors")
         setup.append("g.solid[0] = true")

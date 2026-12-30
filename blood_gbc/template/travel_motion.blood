@@ -2,7 +2,7 @@ if g.engine >= ADVENTURE {
         g.fx = x << 4
         g.fy = y << 4
         g.moving = !teleport
-        move_camera(mut g, aim(g.fx, g.width, 20), aim(g.fy, g.height, 18), teleport)
+        move_camera(mut g, aim(g.fx, g.bound_left, g.bound_right), aim(g.fy, g.bound_top, g.bound_bottom), teleport)
         draw_motion(mut g)
         return
     }

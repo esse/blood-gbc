@@ -364,8 +364,8 @@ def load(path: Path) -> Project:
             mode = "TOPDOWN"
         scene["mode"] = mode
         project.modes.add(mode)
-        if scene.get("parallax") or scene.get("scrollBounds"):
-            project.warn(f"{label}: custom camera bounds and parallax are not imported")
+        if scene.get("parallax"):
+            project.warn(f"{label}: parallax is not imported")
         for kind in ("actor", "trigger"):
             members = objects(scene.get(kind + "s", []), label + " " + kind + "s")
             ids = set()

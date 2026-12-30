@@ -94,6 +94,6 @@ fn dash_step(mut g: World, distance: i16, mask: u8) needs { gbc.Console } {
             if g.next || !g.dashing { return }
         }
         if stopped || left == 0 { break }
-        move_camera(mut g, aim(g.fx, g.width, 20), aim(g.fy, g.height, 18), false)
+        move_camera(mut g, aim(g.fx, g.bound_left, g.bound_right), aim(g.fy, g.bound_top, g.bound_bottom), false)
     }
 }

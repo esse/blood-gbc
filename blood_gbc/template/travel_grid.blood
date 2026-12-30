@@ -1,7 +1,7 @@
 g.offset_x = x.to_u8() & 7
     g.offset_y = y.to_u8() & 7
-    let left = camera(g.x, g.width, 20)
-    let top = camera(g.y, g.height, 18)
+    let left = camera(g.x, g.bound_left, g.bound_right)
+    let top = camera(g.y, g.bound_top, g.bound_bottom)
     if teleport {
         gbc.Console.screen_off()
         paint(g.scene, left, top, 20, 18)

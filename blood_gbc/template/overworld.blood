@@ -110,11 +110,10 @@ pub fn choose(mut page: [u8], count: u8, palette: u8, cancel_b: bool, cancel_las
 }
 
 @overflow(wrap)
-fn camera(focus: u8, size: u8, visible: u8) -> u8 {
-    if focus < 9 { return 0 }
-    let left = focus - 9
-    if left > size - visible { return size - visible }
-    left
+fn camera(focus: u8, low: u8, high: u8) -> u8 {
+    if focus < 9 || focus - 9 < low { return low }
+    if focus - 9 > high { return high }
+    focus - 9
 }
 
 @overflow(wrap)
@@ -152,8 +151,8 @@ pub fn place(mut g: World) needs { gbc.Console } {
     g.offset_x = 0
     g.offset_y = 0
     // MODE_PLACE
-    g.camera_x = camera(g.x, g.width, 20)
-    g.camera_y = camera(g.y, g.height, 18)
+    g.camera_x = camera(g.x, g.bound_left, g.bound_right)
+    g.camera_y = camera(g.y, g.bound_top, g.bound_bottom)
     gbc.Console.screen_off()
     paint(g.scene, g.camera_x, g.camera_y, 20, 18)
     idle(mut g)
@@ -169,8 +168,8 @@ fn between(a: u8, b: u8, pixels: u8) -> u16 {
 
 @overflow(wrap)
 fn walk(mut g: World, x: u8, y: u8) needs { gbc.Console } {
-    let left = camera(x, g.width, 20)
-    let top = camera(y, g.height, 18)
+    let left = camera(x, g.bound_left, g.bound_right)
+    let top = camera(y, g.bound_top, g.bound_bottom)
     // Write only the approaching edge, then pan through hardware scroll.
     if left > g.camera_x { paint(g.scene, left + 19, top, 1, 18) }
     if left < g.camera_x { paint(g.scene, left, top, 1, 18) }

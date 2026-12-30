@@ -11,8 +11,15 @@ fn clamp_pos(n: i16, maximum: i16) -> i16 {
 }
 
 @overflow(wrap)
-fn aim(position: i16, size: u8, visible: u8) -> u16 {
-    clamp_pos((position >> 4) - 72, (size - visible).to_i16() << 3).to_u16()
+fn scroll_limit(value: i16, low: u8, high: u8) -> i16 {
+    if value < low.to_i16() << 3 { return low.to_i16() << 3 }
+    if value > high.to_i16() << 3 { return high.to_i16() << 3 }
+    value
+}
+
+@overflow(wrap)
+fn aim(position: i16, low: u8, high: u8) -> u16 {
+    scroll_limit((position >> 4) - 72, low, high).to_u16()
 }
 
 @overflow(wrap)
@@ -71,13 +78,13 @@ fn start_motion(mut g: World) needs { gbc.Console } {
     // RESET_PUSH
     // RESET_DASH
     // RESET_PLATFORM
-    let cx = aim(g.fx, g.width, 20)
-    let cy = aim(g.fy, g.height, 18)
+    let cx = aim(g.fx, g.bound_left, g.bound_right)
+    let cy = aim(g.fy, g.bound_top, g.bound_bottom)
     if g.engine == SHMUP {
-        if g.facing == 0 { cx = 0 }
-        if g.facing == 1 { cx = (g.width - 20).to_u16() << 3 }
-        if g.facing == 2 { cy = (g.height - 18).to_u16() << 3 }
-        if g.facing == 3 { cy = 0 }
+        if g.facing == 0 { cx = g.bound_left.to_u16() << 3 }
+        if g.facing == 1 { cx = g.bound_right.to_u16() << 3 }
+        if g.facing == 2 { cy = g.bound_bottom.to_u16() << 3 }
+        if g.facing == 3 { cy = g.bound_top.to_u16() << 3 }
         g.fx = (cx.to_i16() << 4) + clamp_pos(g.fx - (cx.to_i16() << 4), 2304)
         g.fy = (cy.to_i16() << 4) + clamp_pos(g.fy - (cy.to_i16() << 4), 2176)
         g.x = (g.fx >> 7).to_u8()
@@ -200,7 +207,7 @@ fn motion(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     g.x = (g.fx >> 7).to_u8()
     g.y = (g.fy >> 7).to_u8()
     if g.engine != SHMUP {
-        move_camera(mut g, aim(g.fx, g.width, 20), aim(g.fy, g.height, 18), false)
+        move_camera(mut g, aim(g.fx, g.bound_left, g.bound_right), aim(g.fy, g.bound_top, g.bound_bottom), false)
     }
     if DASHES && g.dashing { return }
     if g.engine == POINTNCLICK {
