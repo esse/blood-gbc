@@ -43,9 +43,8 @@ def fields(project, count):
     if project.contacts:
         yield ("contact", f"[bool; {count}]", f"[false; {count}]")
     if project.shots:
-        for name in ("kind", "x", "y", "vx", "vy", "dir", "age", "ticks", "touch"):
-            kind = "i16" if name.endswith(("x", "y")) else "u8"
-            yield (f"shot_{name}", f"[{kind}; {LIMIT}]", f"[0; {LIMIT}]")
+        empty = "Shot { x: 0, y: 0, vx: 0, vy: 0, kind: 0, dir: 0, age: 0, ticks: 0, touch: 0 }"
+        yield ("shots", f"[Shot; {LIMIT}]", f"[{empty}; {LIMIT}]")
 
 
 def position(scene, index):
@@ -172,7 +171,7 @@ class Collisions:
 
     def hits(self, profile):
         scene = self.room.scene
-        body = ["let x = g.shot_x[i] >> 4", "let y = g.shot_y[i] >> 4"]
+        body = ["let x = g.shots[i].x >> 4", "let y = g.shots[i].y >> 4"]
         targets = self.targets.copy()
         if scene["mode"] != "LOGO":
             targets.append(("player", None, self.player))
@@ -183,31 +182,30 @@ class Collisions:
             token = index + 1 if index is not None else 255
             body.append(f"if {overlap('x', 'y', index, scene, 12, 8)} {{")
             if profile.destroy:
-                body.append("    g.shot_kind[i] = 0")
+                body.append("    g.shots[i].kind = 0")
             else:
                 body.extend(
                     [
-                        f"    if g.shot_touch[i] == {token} {{ return }}",
-                        f"    g.shot_touch[i] = {token}",
+                        f"    if g.shots[i].touch == {token} {{ return }}",
+                        f"    g.shots[i].touch = {token}",
                     ]
                 )
             body.extend([*indent(code), "    return", "}"])
         if len(body) == 2:
             return []
-        return [*body, "g.shot_touch[i] = 0"]
+        return [*body, "g.shots[i].touch = 0"]
 
     def emit(self):
         room = self.room
         if not room.events.shots:
             return
         draw = [
-            "let kind = g.shot_kind[i]",
-            "if kind == 0 { return first }",
-            "let x = (g.shot_x[i] >> 4) - cx.to_i16()",
-            "let y = (g.shot_y[i] >> 4) - cy.to_i16() - 8",
+            "let kind = shot.kind",
+            "let x = (shot.x >> 4) - cx.to_i16()",
+            "let y = (shot.y >> 4) - cy.to_i16() - 8",
             "if x < -24 || x >= 168 || y < -24 || y >= 152 { return first }",
         ]
-        move = ["for i in 0..4 {", "    if game.advance_shot(mut g, i) {"]
+        hits_by_kind = []
         slots = room.slots
         maximum = 0
         for model, kind in room.events.shots.items():
@@ -218,31 +216,35 @@ class Collisions:
             maximum = max(maximum, room.slots - slots)
             if fn:
                 draw.append(
-                    f"if kind == {kind} {{ return {fn}(first, x.to_u8(), y.to_u8(), g.shot_dir[i], g.shot_age[i]) }}"
+                    f"if kind == {kind} {{ return {fn}(first, x.to_u8(), y.to_u8(), shot.dir, shot.age) }}"
                 )
             hits = self.hits(model)
             if hits:
                 name = f"hit_{kind}"
                 room.functions.append(function(name, "mut g: game.World, i: u64", hits))
-                move.extend(
-                    [
-                        f"        if g.shot_kind[i] == {kind} {{",
-                        f"            {name}(mut g, i)",
-                        "            if g.next { return }",
-                        "        }",
-                    ]
-                )
+                hits_by_kind.append((kind, name))
         room.slots = slots + maximum * LIMIT
-        move.extend(["    }", "}"])
-        room.bodies["scene_update"].extend(move)
+        # A constant slot number keeps empty slots down to a single check.
+        # Passing one live Shot by reference avoids repeated u64 indexing.
+        for i in range(LIMIT):
+            step = f"game.advance_shot(mut g.shots[{i}], g.width, g.height)"
+            update = [f"if g.shots[{i}].kind != 0 {{"]
+            if hits_by_kind:
+                update.append(f"    let kind = {step}")
+                for kind, name in hits_by_kind:
+                    update.append(f"    if kind == {kind} {{ {name}(mut g, {i}) }}")
+                update.append("    if g.next { return }")
+            else:
+                update.append(f"    let _ = {step}")
+            room.bodies["scene_update"].extend([*update, "}"])
+            room.bodies["scene_draw"].append(
+                f"if g.shots[{i}].kind != 0 {{ first = draw_shot(mut g.shots[{i}], first, cx, cy) }}"
+            )
         room.functions.append(
             function(
                 "draw_shot",
-                "mut g: game.World, i: u64, first: u8, cx: u16, cy: u16",
+                "mut shot: game.Shot, first: u8, cx: u16, cy: u16",
                 [*draw, "first"],
                 "u8",
             )
-        )
-        room.bodies["scene_draw"].append(
-            "for i in 0..4 { first = draw_shot(mut g, i, first, cx, cy) }"
         )

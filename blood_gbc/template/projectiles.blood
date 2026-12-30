@@ -2,6 +2,19 @@
 // A signed 1/64 unit vector is enough for the 1/16-pixel movement grid.
 namespace game
 
+@derive(Copy)
+pub struct Shot {
+    x: i16,
+    y: i16,
+    vx: i16,
+    vy: i16,
+    kind: u8,
+    dir: u8,
+    age: u8,
+    ticks: u8,
+    touch: u8,
+}
+
 pub fn heading(facing: u8) -> u8 {
     if facing == 0 { return 64 }
     if facing == 1 { return 192 }
@@ -36,40 +49,39 @@ pub fn aim_shot(delta_x: i16, delta_y: i16) -> u8 needs { gbc.Console } {
 @overflow(wrap)
 pub fn launch(mut g: World, kind: u8, life: u8, ox: i16, oy: i16, angle: u8, speed: i16, offset: i16) needs { gbc.Console } {
     for slot in 0..4 {
-        if g.shot_kind[slot] == 0 {
+        if g.shots[slot].kind == 0 {
             let dx = sine(angle)
             let dy = sine(angle - 64)
             let px = ox + ((dx * offset) >> 6)
             let py = oy + ((dy * offset) >> 6)
             if px < -16 || py < -16 || px >= g.width.to_i16() * 8 || py >= g.height.to_i16() * 8 { return }
-            g.shot_kind[slot] = kind
-            g.shot_x[slot] = px << 4
-            g.shot_y[slot] = py << 4
-            g.shot_vx[slot] = (dx * speed + 32) >> 6
-            g.shot_vy[slot] = (dy * speed + 32) >> 6
-            g.shot_ticks[slot] = life
-            g.shot_age[slot] = 0
-            g.shot_touch[slot] = 0
+            g.shots[slot].kind = kind
+            g.shots[slot].x = px << 4
+            g.shots[slot].y = py << 4
+            g.shots[slot].vx = (dx * speed + 32) >> 6
+            g.shots[slot].vy = (dy * speed + 32) >> 6
+            g.shots[slot].ticks = life
+            g.shots[slot].age = 0
+            g.shots[slot].touch = 0
             let side = (angle + 32) >> 6
-            g.shot_dir[slot] = if side == 0 { 2u8 } else if side == 1 { 0u8 } else if side == 2 { 3u8 } else { 1u8 }
+            g.shots[slot].dir = if side == 0 { 2u8 } else if side == 1 { 0u8 } else if side == 2 { 3u8 } else { 1u8 }
             return
         }
     }
 }
 
 @overflow(wrap)
-pub fn advance_shot(mut g: World, i: u64) -> bool {
-    if g.shot_kind[i] == 0 { return false }
-    let x = g.shot_x[i] + g.shot_vx[i]
-    let y = g.shot_y[i] + g.shot_vy[i]
-    if g.shot_ticks[i] == 0 || x < -256 || y < -256 ||
-        x >= g.width.to_i16() << 7 || y >= g.height.to_i16() << 7 {
-        g.shot_kind[i] = 0
-        return false
+pub fn advance_shot(mut shot: Shot, width: u8, height: u8) -> u8 {
+    let x = shot.x + shot.vx
+    let y = shot.y + shot.vy
+    if shot.ticks == 0 || x < -256 || y < -256 ||
+        x >= width.to_i16() << 7 || y >= height.to_i16() << 7 {
+        shot.kind = 0
+        return 0
     }
-    g.shot_x[i] = x
-    g.shot_y[i] = y
-    g.shot_ticks[i] -= 1
-    g.shot_age[i] += 1
-    true
+    shot.x = x
+    shot.y = y
+    shot.ticks -= 1
+    shot.age += 1
+    shot.kind
 }

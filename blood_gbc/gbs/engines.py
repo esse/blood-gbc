@@ -214,20 +214,18 @@ def configure(source, project):
     if moving:
         idle.append("if g.engine >= ADVENTURE { draw_motion(mut g); return }")
         place.append("if g.engine >= ADVENTURE { start_motion(mut g); return }")
-        debug.extend(
-            [
-                "gbc.Console.write(8, (g.fx >> 4).to_u8())",
-                "gbc.Console.write(9, (g.fx >> 12).to_u8())",
-                "gbc.Console.write(10, (g.fy >> 4).to_u8())",
-                "gbc.Console.write(11, (g.fy >> 12).to_u8())",
-                "gbc.Console.write(12, g.view_x.to_u8())",
-                "gbc.Console.write(13, (g.view_x >> 8).to_u8())",
-                "gbc.Console.write(14, g.view_y.to_u8())",
-                "gbc.Console.write(15, (g.view_y >> 8).to_u8())",
-                "gbc.Console.write(17, if g.grounded { 1 } else { 0 })",
-                "gbc.Console.write(18, if g.climbing { 1 } else { 0 })",
-            ]
-        )
+        if project.modes.intersection(("TOPDOWN", "LOGO")):
+            place += ["g.grounded = false", "g.climbing = false"]
+        # show() gets the on-screen position including intermediate grid steps.
+        # y wraps at the top edge, so undo the sprite offset before widening it.
+        debug += ["let px = cx + x.to_u16()", "let py = cy + (y + 8).to_u16()"]
+        for i, value in enumerate(("px", "py", "cx", "cy")):
+            debug.append(f"gbc.Console.write({8 + i * 2}, {value}.to_u8())")
+            debug.append(f"gbc.Console.write({9 + i * 2}, ({value} >> 8).to_u8())")
+        debug += [
+            "gbc.Console.write(17, if g.grounded { 1 } else { 0 })",
+            "gbc.Console.write(18, if g.climbing { 1 } else { 0 })",
+        ]
     if "LOGO" in project.modes:
         place.append("if g.engine == LOGO { g.x = 0; g.y = 0 }")
     bound = "if g.x > g.width - 2 { g.x = g.width - 2 }"

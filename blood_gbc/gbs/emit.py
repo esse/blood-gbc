@@ -144,7 +144,7 @@ def main_module(project):
         .replace("// WORLD_INITIALIZER", initial)
         .replace("// MUSIC_UPDATE", music)
         .replace("// RESET_INPUT", reset_input)
-        .replace("// RESET_SHOTS", "for i in 0..4 { g.shot_kind[i] = 0 }" if project.shots else "")
+        .replace("// RESET_SHOTS", "for i in 0..4 { g.shots[i].kind = 0 }" if project.shots else "")
         .replace("// INPUT_SCRIPTS", inputs)
         .replace("// SCENE_UPDATE", "if !g.next { scene_update(mut g) }" if project.updates else "")
         .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)) + handlers)

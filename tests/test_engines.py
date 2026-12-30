@@ -230,9 +230,10 @@ def play(press, read):
     press(4, "select", wait=35)
     assert state()[0:3] == [5, 5, 9] and state()[12] == 0, state()
     press(2, "right", wait=20)
-    assert state()[1] == 7
+    assert state()[1] == 7 and state()[8:12] == [56, 72, 0, 0], state()
     press(4, "start", wait=35)
     assert state()[0:3] == [0, 0, 0] and state()[12] == 1, state()
+    assert state()[8:12] == [0, 0, 0, 0] and state()[13:] == [0, 0], state()
     yield "return"
 
 
