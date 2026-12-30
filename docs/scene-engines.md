@@ -7,7 +7,7 @@ The [importer](gb-studio.md) chooses a controller for each scene. The generated 
 | Title | `LOGO` | Hide the player. Run the scene script, input bindings and timers. Use a scene switch to leave. |
 | Terminal | `ADVENTURE` | Accelerate and slow down with the D-pad. Four- or eight-way movement, optional horizontal facing, running, a push pose and dashing. **A** interacts by default. |
 | Gantry | `PLATFORM` | Walk with **Left/Right**, jump with **A** and run with **B**. Gravity, ladders, ramps, one-way platforms and optional movement abilities are described below. |
-| Radio chart | `POINTNCLICK` | Move a cursor with the D-pad. Its hotspot is one tile. Hover over an interactive actor or trigger and press **A** to run its script. Trigger leave scripts are unsupported here. |
+| Radio chart | `POINTNCLICK` | Move a cursor with the D-pad. The hotspot checks an exact pixel against actors and the current tile against triggers. Hover over an interactive actor or trigger and press **A** to run its script. Trigger leave scripts are unsupported here. |
 | Flight | `SHMUP` | Scroll in the starting direction. Move freely or lock movement to the perpendicular axis. Attach a [projectile](#actors-and-projectiles) to an input script to fire. |
 | Summit | `TOPDOWN` | Move one grid cell at a time. **A** interacts with the actor in front. `topdown_grid` can be 8 or 16 pixels. A 16-pixel move checks both tiles and can activate an intermediate trigger. |
 
@@ -17,9 +17,17 @@ For a new scene type supplied by a plugin, choose a [base controller and hooks](
 
 ## Movement and collisions
 
-Scene positions use 8-pixel tiles. The player's origin is at the left of the row containing the feet. Ordinary movement tests a 16×8-pixel footprint. Directional collision bits block individual tile edges. A cursor tests the tile under its hotspot. These footprints are fixed, so projects with custom collision boxes need adjustment. Controllers with continuous motion track positions in sixteenths of a pixel. They stream an extra row and column of tiles during partial scrolls. Complex projects enable CGB double speed automatically. Updates can take multiple display frames in a busy scene.
+Scene positions use 8-pixel tiles. The player's origin is at the left of the row containing the feet. Directional collision bits block individual tile edges. A cursor tests the tile under its hotspot. Controllers with continuous motion track positions in sixteenths of a pixel. They stream an extra row and column of tiles during partial scrolls. Complex projects enable CGB double speed automatically. Updates can take multiple display frames in a busy scene.
 
 The importer reads saved `engineFieldValues`. [The controller generator](../blood_gbc/gbs/engines.py) lists the settings it consumes and their defaults. Check these against the [GB Studio engine definitions](https://github.com/chrismaltby/gb-studio/blob/f80ab72b5813650bde7451ef7c6c04d0414d7da5/appData/engine/engine.json) when bringing in a project from a different version. Unused settings and native engine patches do not change the generated code. The conversion rounds adventure and platformer speeds and acceleration from 1/4096 to 1/16 of a pixel per update.
+
+### Collision boxes
+
+The importer reads `boundsX`, `boundsY`, `boundsWidth` and `boundsHeight` from the saved sprite sheet. Offsets are in pixels from the actor's origin. A walking sprite with `(0, 0, 16, 8)` can pass behind another character. A box of `(0, -8, 16, 16)` also blocks the head. [Kite Harbor](../samples/harbor/assets/sprites/runner.png.gbsres) uses the smaller footprint to fit the pier. The [Sky Relay jumper](../samples/sky-relay/assets/sprites/jumper.png.gbsres) uses the taller one to clear the cargo.
+
+Use `EVENT_ACTOR_SET_COLLISION_BOX` to change `x`, `y`, `width` and `height` for `actorId` during play. The event also accepts script values. The [plugin helper](plugins.md) takes the same arguments in that order after the actor ID. Offsets clamp to −96 through 96, and sizes to 0 through 128. A zero width or height set by an event disables the rectangle. Room setup restores the saved boxes. Missing bounds use 16×8 at the feet, a full 16×16 click target, or a centered 8×8 shot.
+
+The [collision tests](../tests/test_hitboxes.py) cover directional walls, ceilings, ladders, ramps, actor contact, point-and-click targets, projectiles and scripted movement. Movement checks the crossed edges, including narrow obstacles between updates. Actor contact and projectile hits sample the current rectangles. Touching edges alone do not count as overlap. Very small, fast projectiles can skip a target. Scene triggers and the outer movement limits still use the controller's original grid or viewport.
 
 ### Platformer and adventure
 

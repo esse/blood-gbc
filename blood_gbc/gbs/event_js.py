@@ -248,6 +248,7 @@ SIMPLE = {
         "actorId x y collideWith moveType units lockDirection",
     ),
     "actorSetPositionRelativeByScriptValues": ("ACTOR_SET_POSITION_RELATIVE", "actorId x y units"),
+    "actorSetBoundToScriptValues": ("ACTOR_SET_COLLISION_BOX", "actorId x y width height"),
     "actorSetPositionToScriptValues": ("ACTOR_SET_POSITION", "actorId x y units"),
     "actorSetDirectionToScriptValue": ("ACTOR_SET_DIRECTION", "actorId direction"),
     "sceneSwitchUsingScriptValues": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),

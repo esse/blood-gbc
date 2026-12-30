@@ -109,6 +109,7 @@ fn side_wall(mut g: World, x: u8, y: u8, right: bool) -> bool needs { gbc.Consol
 @overflow(wrap)
 fn move_x(mut g: World, speed: i16) -> bool needs { gbc.Console } {
     if speed == 0 { return false }
+    // BOX_STEP_X
     let right = speed > 0
     let next = clamp_pos(g.fx + speed, (g.width.to_i16() - 2) << 7)
     let edge = if right { 255i16 } else { 0i16 }
@@ -117,6 +118,7 @@ fn move_x(mut g: World, speed: i16) -> bool needs { gbc.Console } {
         let top = (g.fy >> 7).to_u8()
         let bottom = ((g.fy + 127) >> 7).to_u8()
         if side_wall(mut g, col.to_u8(), top, right) ||
+            // BOX_UPPER_ROW
             (bottom != top && side_wall(mut g, col.to_u8(), bottom, right)) {
             g.fx = (if right { col - 2 } else { col + 1 }) << 7
             return true
@@ -152,9 +154,11 @@ fn row_wall(mut g: World, row: u8, down: bool) -> bool needs { gbc.Console } {
 @overflow(wrap)
 fn move_y(mut g: World, speed: i16) -> bool needs { gbc.Console } {
     if speed == 0 { return false }
+    // BOX_STEP_Y
     let next = clamp_pos(g.fy + speed, (g.height.to_i16() - 1) << 7)
     let down = speed > 0
     let edge = if down { 127i16 } else { 0i16 }
+    // BOX_CEILING
     let row = (next + edge) >> 7
     if row != (g.fy + edge) >> 7 && row_wall(mut g, row.to_u8(), down) {
         g.fy = (if down { row - 1 } else { row + 1 }) << 7

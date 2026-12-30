@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import actors, animations, camera, engines, fades, history, shots, states, timers
+from . import actors, animations, boxes, camera, engines, fades, history, shots, states, timers
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -95,6 +95,7 @@ def main_module(project):
     fields.extend(camera.fields(project, project.modes.intersection(engines.CONTROLLERS)))
     fields.extend(animations.fields(project))
     fields.extend(actors.fields(project, count))
+    fields.extend(boxes.fields(project, count))
     fields.extend((f"bound_{edge}", "u8", 0) for edge in camera.EDGES)
     if project.parallax:
         fields.extend((f"layer_{key}", "u8", 0) for key in ("x0", "x1", "x2", "y"))
@@ -200,6 +201,7 @@ class Room:
         self.drawers = {}
         self.hover = []
         self.collisions = shots.Collisions(self)
+        self.boxed = False
 
     def warn(self, message):
         self.project.warn(f"{self.scene['label']}: {message}")
@@ -420,7 +422,8 @@ class Room:
         setup = self.bodies["setup"]
         setup.extend(plans.setup())
         if self.events.movers:
-            setup.append(f"g.actor_count = {len(self.scene['actors'])}")
+            if not self.boxed:
+                setup.append(f"g.actor_count = {len(self.scene['actors'])}")
             for i, obj in enumerate(self.scene["actors"]):
                 if i in self.events.movers:
                     setup.append(f"g.speeds[{i + 1}] = {actors.speed(obj.get('moveSpeed', 1))}")
@@ -457,6 +460,7 @@ class Room:
                 self.draw_actor(name, i, obj.get("isPinned"), i in plans.used)
 
     def actors(self):
+        plans = []
         setup = self.bodies["setup"]
         if self.project.modes != {"TOPDOWN"}:
             setup.append(f"g.engine = {engines.MODES.index(self.scene['mode'])}")
@@ -466,7 +470,8 @@ class Room:
         if len(self.scene["actors"]) > 255:
             raise CompileError("a room cannot have more than 255 actors")
         if self.scene["mode"] in engines.CONTROLLERS:
-            setup.append(f"g.has_actors = {str(bool(self.scene['actors'])).lower()}")
+            blockers = any(boxes.blocking(obj) for obj in self.scene["actors"])
+            setup.append(f"g.has_actors = {str(blockers).lower()}")
         setup.append("g.solid[0] = true")
         for i, obj in enumerate(self.scene["actors"]):
             px, py = actors.initial(obj, "x"), actors.initial(obj, "y")
@@ -486,30 +491,48 @@ class Room:
             )
             self.bodies["start"] += self.events.script(obj, "startScript")
             update = self.events.script(obj, "updateScript")
+            talk = None
+            if obj.get("isPinned"):
+                if obj.get("script") or obj.get("collisionGroup"):
+                    self.warn(f"pinned actor {i} has no collision or talk target")
+            elif not self.collisions.actor(obj, i):
+                talk = self.events.script(obj)
+            plans.append((update, talk))
+        return plans
+
+    def actor_checks(self, plans):
+        for i, (update, talk) in enumerate(plans):
+            visible = f"g.visible[{i}]"
             if update:
                 self.bodies["scene_update"].extend(
                     [f"if {visible} && g.updating[{i}] {{", *indent(update), "}"]
                 )
-            if obj.get("isPinned"):
-                if obj.get("script") or obj.get("collisionGroup"):
-                    self.warn(f"pinned actor {i} has no collision or talk target")
+            if talk is None:
+                self.collisions.contact(i)
                 continue
-            if self.collisions.actor(obj, i):
-                continue
-            overlap = (
-                f"{visible} && (y.to_i16() << 3) + 8 > {y} && (y.to_i16() << 3) < {y} + 8"
-                f" && (x.to_i16() << 3) + 16 > {x} && (x.to_i16() << 3) < {x} + 16"
-            )
+            x, y = actors.position(self.scene, i)
+            px, py = "(x.to_i16() << 3)", "(y.to_i16() << 3)"
+            if self.boxed:
+                overlap = f"{visible} && game.body_contact(g.boxes[0], {px}, {py}, g.boxes[{i + 1}], {x}, {y})"
+            else:
+                overlap = (
+                    f"{visible} && {py} + 8 > {y} && {py} < {y} + 8"
+                    f" && {px} + 16 > {x} && {px} < {x} + 16"
+                )
             self.bodies["occupied"].append(
                 f"if g.solid[0] && g.solid[{i + 1}] && {overlap} {{ return true }}"
             )
-            talk = self.events.script(obj)
             if talk:
                 if self.scene["mode"] == "POINTNCLICK":
-                    overlap = (
-                        f"{visible} && (y.to_i16() << 3) >= {y} - 8 && (y.to_i16() << 3) < {y} + 8"
-                        f" && (x.to_i16() << 3) >= {x} && (x.to_i16() << 3) < {x} + 16"
-                    )
+                    cx, cy = actors.position(self.scene, None)
+                    if self.boxed:
+                        hit = boxes.intersects(i, x, y, cx, cy, (0, 0, 1, 1))
+                        overlap = f"{visible} && {hit}"
+                    else:
+                        overlap = (
+                            f"{visible} && {cy} >= {y} - 8 && {cy} < {y} + 8"
+                            f" && {cx} >= {x} && {cx} < {x} + 16"
+                        )
                     self.hover.append(f"if {overlap} {{ return true }}")
                 self.bodies["interact"].extend(
                     [f"if {overlap} {{", *indent(talk), "    return", "}"]
@@ -521,9 +544,22 @@ class Room:
         self.bodies["start"] += self.events.script(self.scene, "adapterInit")
         self.bodies["start"] += self.events.script(self.scene)
         self.collisions.prepare()
-        self.actors()
-        self.bodies["scene_update"] += self.events.script(self.scene, "adapterUpdate")
-        for trigger in self.scene["triggers"]:
+        plans = self.actors()
+        adapter = self.events.script(self.scene, "adapterUpdate")
+        triggers = [
+            (
+                trigger,
+                self.events.script(trigger),
+                self.events.script(trigger, "leaveScript")
+                if self.scene["mode"] != "POINTNCLICK"
+                else [],
+            )
+            for trigger in self.scene["triggers"]
+        ]
+        boxes.prepare(self)
+        self.actor_checks(plans)
+        self.bodies["scene_update"] += adapter
+        for trigger, enter, leave in triggers:
             screen = self.scene["mode"] == "SHMUP" and self.project.screen_triggers
             x, y = ("g.view_x", "g.view_y") if screen else ("g.x", "g.y")
             new = intersects(trigger, self.bg.width, self.bg.height, x, y, screen=screen)
@@ -532,17 +568,15 @@ class Room:
             )
             if self.scene["mode"] == "POINTNCLICK":
                 click = intersects(trigger, self.bg.width, self.bg.height, "x", "y", point=True)
-                script = self.events.script(trigger)
-                if script:
+                if enter:
                     self.hover.append(f"if {click} {{ return true }}")
                     self.bodies["interact"].extend(
-                        [f"if {click} {{", *indent(script), "    return", "}"]
+                        [f"if {click} {{", *indent(enter), "    return", "}"]
                     )
                 if trigger.get("leaveScript"):
                     self.warn("point-and-click triggers run their click script only")
                 continue
-            for key, a, b in (("script", new, old), ("leaveScript", old, new)):
-                script = self.events.script(trigger, key)
+            for script, a, b in ((enter, new, old), (leave, old, new)):
                 if script:
                     target = "scroll_events" if screen else "triggers"
                     self.bodies[target].extend([f"if {a} && !{b} {{", *indent(script), "}"])

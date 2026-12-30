@@ -1,0 +1,184 @@
+// Pixel offsets from the sprite's feet. Right and bottom are exclusive.
+namespace game
+
+// Mode zero uses the 16 by 8 footprint at the feet.
+const TALL_BOX: u8 = 1
+const SWEPT_BOX: u8 = 2
+
+@derive(Copy)
+pub struct Hitbox {
+    left: i16,
+    top: i16,
+    right: i16,
+    bottom: i16,
+}
+
+fn box_limit(n: i16, low: i16, high: i16) -> i16 {
+    if n < low { return low }
+    if n > high { return high }
+    n
+}
+
+pub fn set_box(mut g: World, actor: u8, x: i16, y: i16, w: i16, h: i16) {
+    // MOTION_BOX
+    let l = box_limit(x, -96, 96)
+    let t = box_limit(y, -96, 96)
+    g.boxes[actor.to_u64()] = Hitbox {
+        left: l, top: t,
+        right: l + box_limit(w, 0, 128),
+        bottom: t + box_limit(h, 0, 128),
+    }
+    // PLATFORM_ANCHORS
+}
+
+@overflow(wrap)
+pub fn touches(body: Hitbox, x: i16, y: i16, l: i16, t: i16, w: i16, h: i16) -> bool {
+    if body.left == body.right || body.top == body.bottom || w == 0 || h == 0 { return false }
+    x + body.left < l + w && x + body.right > l && y + body.top < t + h && y + body.bottom > t
+}
+
+@overflow(wrap)
+pub fn body_contact(a: Hitbox, x: i16, y: i16, b: Hitbox, bx: i16, by: i16) -> bool {
+    touches(a, x, y, bx + b.left, by + b.top, b.right - b.left, b.bottom - b.top)
+}
+
+// A step is at most eight pixels. Only the leading row or column can
+// enter a new tile. Clip the perpendicular range before converting to u8.
+@overflow(wrap)
+fn box_wall(mut g: World, vertical: bool, forward: bool, edge: i16, lo: i16, hi: i16, scripted: bool) -> bool needs { gbc.Console } {
+    let wide = g.width.to_i16()
+    let tall = g.height.to_i16()
+    if edge < 0 || edge >= (if vertical { tall } else { wide }) { return true }
+    let mask = if forward { 1u8 } else { 2u8 }
+    if !vertical { mask <<= 2 }
+    let at = box_limit(lo >> 3, 0, 255)
+    let end = box_limit((hi + 7) >> 3, 0, if vertical { wide } else { tall })
+    while at < end {
+        let cx = (if vertical { at } else { edge }).to_u8()
+        let cy = (if vertical { edge } else { at }).to_u8()
+        at += 1
+        let tile = collision(g.scene, cx, cy)
+        if tile & mask == 0 { continue }
+        // DROP_THROUGH
+        // RAMP_EDGE
+        // WALL_CONTACT
+        return true
+    }
+    false
+}
+
+// Sweep against actor edges as well as tiles. This catches one-pixel
+// obstacles even when a fast move would cross the whole rectangle.
+@overflow(wrap)
+fn actor_edge(mut g: World, actor: u8, vertical: bool, forward: bool, start: i16, target: i16, lo: i16, hi: i16, scripted: bool) -> i16 {
+    let stop = target
+    for i in 0..(g.actor_count.to_u64() + 1) {
+        if i == actor.to_u64() || !g.solid[i] { continue }
+        let tx = 0i16
+        let ty = 0i16
+        if i == 0 {
+            // HERO_OBSTACLE
+        } else {
+            if !g.visible[i - 1] || (!scripted && !g.blocking[i - 1]) { continue }
+            tx = g.actor_x[i - 1]
+            ty = g.actor_y[i - 1]
+        }
+        let b = g.boxes[i]
+        if b.left == b.right || b.top == b.bottom { continue }
+        let first = tx + b.left
+        let last = tx + b.right
+        if vertical {
+            if first >= hi || last <= lo { continue }
+            first = ty + b.top
+            last = ty + b.bottom
+        } else if ty + b.top >= hi || ty + b.bottom <= lo { continue }
+        if forward {
+            if first >= start && first < stop { stop = first }
+        } else if last <= start && last > stop { stop = last }
+    }
+    stop
+}
+
+// Positions stay in sixteenths of a pixel. Compare the edges in pixels
+// so adding a large box near tile 255 cannot overflow a signed subpixel.
+@overflow(wrap)
+fn box_step(mut g: World, actor: u8, vertical: bool, old: i16, next: i16, side: i16, walls: bool, others: bool, scripted: bool) -> i16 needs { gbc.Console } {
+    if next == old { return next }
+    let b = g.boxes[actor.to_u64()]
+    if b.left == b.right || b.top == b.bottom { return next }
+    let forward = next > old
+    let lo = side >> 4
+    let hi = (side + 15) >> 4
+    let offset = 0i16
+    if vertical {
+        offset = if forward { b.bottom } else { b.top }
+        lo += b.left
+        hi += b.right
+    } else {
+        offset = if forward { b.right } else { b.left }
+        lo += b.top
+        hi += b.bottom
+    }
+    let bias = if forward { 15i16 } else { 0i16 }
+    let start = ((old + bias) >> 4) + offset
+    let target = ((next + bias) >> 4) + offset
+    if target == start { return next }
+    let stop = target
+    if walls {
+        let inset = if forward { 1i16 } else { 0i16 }
+        let edge = (target - inset) >> 3
+        if edge != (start - inset) >> 3 && box_wall(mut g, vertical, forward, edge, lo, hi, scripted) {
+            stop = (if forward { edge } else { edge + 1 }) << 3
+        }
+    }
+    if others && stop != start && g.solid[actor.to_u64()] {
+        stop = actor_edge(mut g, actor, vertical, forward, start, stop, lo, hi, scripted)
+    }
+    if stop == target { return next }
+    (stop - offset) << 4
+}
+
+@overflow(wrap)
+fn box_blocked(mut g: World, x: u8, y: u8) -> bool needs { gbc.Console } {
+    let vertical = g.facing >= 2
+    let next = (if vertical { y } else { x }).to_i16() << 7
+    let side = (if vertical { x } else { y }).to_i16() << 7
+    let old = if g.facing == 0 || g.facing == 3 { next - 128 } else { next + 128 }
+    box_step(mut g, 0, vertical, old, next, side, true, true, false) != next
+}
+
+// CONTINUOUS_BOXES
+@overflow(wrap)
+fn move_box(mut g: World, vertical: bool, speed: i16) -> bool needs { gbc.Console } {
+    let old = if vertical { g.fy } else { g.fx }
+    let side = if vertical { g.fx } else { g.fy }
+    let limit = if vertical { g.height.to_i16() - 1 } else { g.width.to_i16() - 2 }
+    let next = clamp_pos(old + speed, limit << 7)
+    let mask = // BOX_MASK
+    let tiles = mask & CHECK_TILES != 0
+    let others = g.has_actors && mask & CHECK_ACTORS != 0
+    let actual = box_step(mut g, 0, vertical, old, next, side, tiles, others, false)
+    if vertical { g.fy = actual }
+    else { g.fx = actual }
+    actual != old + speed
+}
+
+@overflow(wrap)
+fn clear_box(mut g: World, x: i16, y: i16) -> bool needs { gbc.Console } {
+    let b = g.boxes[0]
+    if b.left == b.right || b.top == b.bottom { return true }
+    let left = ((x >> 4) + b.left) >> 3
+    let top = ((y >> 4) + b.top) >> 3
+    let right = (((x + 15) >> 4) + b.right - 1) >> 3
+    let bottom = (((y + 15) >> 4) + b.bottom - 1) >> 3
+    if left < 0 || top < 0 || right >= g.width.to_i16() || bottom >= g.height.to_i16() { return false }
+    while top <= bottom {
+        let col = left
+        while col <= right {
+            if collision(g.scene, col.to_u8(), top.to_u8()) & 15 != 0 { return false }
+            col += 1
+        }
+        top += 1
+    }
+    true
+}

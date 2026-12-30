@@ -148,7 +148,8 @@ pub fn travel(mut g: World, actor: u8, dx: i16, dy: i16, order: u8, flags: u8) n
         if x != tx && (order != VERTICAL_FIRST || y == ty) {
             let nx = toward(x, tx, step)
             if flags & LOCK_X == 0 { face_actor(mut g, actor, if nx > x { 0u8 } else { 1u8 }) }
-            while nx != x && ((walls && travel_wall(g.scene, nx, y, x, y)) || (others && actor_in_way(mut g, actor, nx, y))) {
+            // BOX_TRAVEL_X
+            while GRID_TEST nx != x && ((walls && travel_wall(g.scene, nx, y, x, y)) || (others && actor_in_way(mut g, actor, nx, y))) {
                 nx = toward(nx, x, 1)
                 tx = nx
             }
@@ -157,7 +158,8 @@ pub fn travel(mut g: World, actor: u8, dx: i16, dy: i16, order: u8, flags: u8) n
         if y != ty && (order == VERTICAL_FIRST || order == DIAGONAL || ox == tx) {
             let ny = toward(y, ty, step)
             if flags & LOCK_Y == 0 { face_actor(mut g, actor, if ny > y { 3u8 } else { 2u8 }) }
-            while ny != y && ((walls && travel_wall(g.scene, x, ny, x, y)) || (others && actor_in_way(mut g, actor, x, ny))) {
+            // BOX_TRAVEL_Y
+            while GRID_TEST ny != y && ((walls && travel_wall(g.scene, x, ny, x, y)) || (others && actor_in_way(mut g, actor, x, ny))) {
                 ny = toward(ny, y, 1)
                 ty = ny
             }

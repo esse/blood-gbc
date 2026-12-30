@@ -7,7 +7,7 @@ from pathlib import Path
 from .. import CompileError
 from ..driver import PACKAGE, new_project
 from ..music import convert, sound
-from . import camera
+from . import boxes, camera
 from .actors import module as actor_module
 from .emit import Room, main_module
 from .engines import controller_module
@@ -48,6 +48,7 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                             for row, height, speed in room.layers
                         ],
                         "actors": len(scene["actors"]),
+                        "custom_collision_boxes": room.boxed,
                         "triggers": len(scene["triggers"]),
                         "projectiles": len(room.events.shots),
                         "sprite_parts": room.slots,
@@ -86,6 +87,8 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
                 (stage / "camera.blood").write_text(
                     controls + "\n" + camera.viewport(project) + "\n"
                 )
+            if project.hitboxes:
+                (stage / "boxes.blood").write_text(boxes.module(project))
             if project.travel:
                 (stage / "travel.blood").write_text(actor_module(project))
             if project.animation_slots:

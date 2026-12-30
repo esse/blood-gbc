@@ -18,8 +18,9 @@ fn climb(mut g: World, keys: u8, pressed: u8) -> bool needs { gbc.Console } {
     let up = keys & gbc.UP != 0
     let down = keys & gbc.DOWN != 0
     if !up && !down && !g.climbing { return false }
-    let x = ((g.fx + 128) >> 7).to_u8()
-    let y = ((g.fy + 64) >> 7).to_u8()
+    let x = ((g.fx + MIDDLE_X) >> 7).to_u8()
+    let y = ((g.fy + MIDDLE_Y) >> 7).to_u8()
+    // SAFE_LADDER
     let on = collision(g.scene, x, y) & 240 == 16
     let below = y + 1 < g.height && collision(g.scene, x, y + 1) & 240 == 16
     let sideways = keys & (gbc.LEFT | gbc.RIGHT) != 0
@@ -45,7 +46,7 @@ fn climb(mut g: World, keys: u8, pressed: u8) -> bool needs { gbc.Console } {
 @overflow(wrap)
 fn joins_ramp(mut g: World, x: u8, y: u8, right: bool) -> bool needs { gbc.Console } {
     if !SLOPES || g.engine != PLATFORM || !g.grounded { return false }
-    if ((g.fy + 127) >> 7).to_u8() != y { return false }
+    if ((g.fy + FOOT_Y - 1) >> 7).to_u8() != y { return false }
     let center = if right { x - 1 } else { x + 1 }
     let tile = collision(g.scene, center, y) & 240
     if right { return tile == 32 || tile == 96 }
@@ -55,7 +56,8 @@ fn joins_ramp(mut g: World, x: u8, y: u8, right: bool) -> bool needs { gbc.Conso
 @overflow(wrap)
 fn ramp(mut g: World, old_bottom: i16, row: i16) -> bool needs { gbc.Console } {
     if row < 0 || row >= g.height.to_i16() { return false }
-    let center = g.fx + 128
+    let center = g.fx + MIDDLE_X
+    // SAFE_RAMP
     let tile = collision(g.scene, (center >> 7).to_u8(), row.to_u8()) & 240
     if tile < 32 || tile > 112 { return false }
     let dx = center & 127
@@ -65,11 +67,12 @@ fn ramp(mut g: World, old_bottom: i16, row: i16) -> bool needs { gbc.Console } {
         if tile < 96 { height += 64 }
     }
     let floor = (row << 7) + height
-    let bottom = g.fy + 128
+    let bottom = g.fy + FOOT_Y
     if bottom < floor && (!g.grounded || floor - bottom > 128) { return false }
-    if old_bottom - floor > 128 || floor < 128 { return false }
+    if old_bottom - floor > 128 || floor < FOOT_Y { return false }
+    // SAFE_FLOOR
     g.ramp_row = row.to_u8()
-    g.fy = floor - 128
+    g.fy = floor - FOOT_Y
     true
 }
 
@@ -165,19 +168,19 @@ fn fall(mut g: World, keys: u8) needs { gbc.Console } {
         g.jump_type = 4
     }
     if WALL_JUMP && WALL_SLIDE && g.wall != 0 && g.vy > SLIDE_SPEED { g.vy = SLIDE_SPEED }
-    let old_bottom = g.fy + 128
+    let old_bottom = g.fy + FOOT_Y
     let hit = move_y(mut g, g.vy)
     if SLOPES {
         let previous = g.ramp_row
         g.ramp_row = 0
         if g.vy >= 0 {
-            let row = (g.fy + 128) >> 7
+            let row = (g.fy + FOOT_Y) >> 7
             if ramp(mut g, old_bottom, row) || ramp(mut g, old_bottom, row - 1) { hit = true }
             else if previous != 0 && g.grounded {
                 // Step out of the last fraction of the incline onto a flat top.
-                let middle = ((g.fx + 128) >> 7).to_u8()
-                if collision(g.scene, middle, previous) & 1 != 0 {
-                    g.fy = (previous.to_i16() - 1) << 7
+                let middle = ((g.fx + MIDDLE_X) >> 7).to_u8()
+                if middle < g.width && collision(g.scene, middle, previous) & 1 != 0 {
+                    g.fy = (previous.to_i16() << 7) - FOOT_Y
                     hit = true
                 }
             }

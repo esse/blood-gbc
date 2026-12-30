@@ -312,6 +312,49 @@ def constants(project):
     return "\n".join(lines)
 
 
+def platform_geometry(project, source):
+    """Keep the original constant offsets when no custom surface probes are needed."""
+    custom = project.hitboxes and (project.slopes or project.ladders)
+    ladder = """if g.fx + g.middle_x < 0 || g.fy + g.middle_y < 0 || x >= g.width || y >= g.height {
+        g.climbing = false
+        return false
+    }"""
+    ramp = """if center < 0 || center >= g.width.to_i16() << 7 { return false }
+    if g.boxed && (g.boxes[0].left == g.boxes[0].right || g.boxes[0].top == g.boxes[0].bottom) { return false }"""
+    floor = """let landing = floor - g.foot_y
+    if landing < 0 || landing > (g.height.to_i16() - 1) << 7 { return false }"""
+    return (
+        source.replace("MIDDLE_X", "g.middle_x" if custom else "128")
+        .replace("MIDDLE_Y", "g.middle_y" if custom else "64")
+        .replace("FOOT_Y", "g.foot_y" if custom else "128")
+        .replace("// SAFE_LADDER", ladder if custom else "")
+        .replace("// SAFE_RAMP", ramp if custom else "")
+        .replace("// SAFE_FLOOR", floor if custom else "")
+    )
+
+
+def motion_geometry(project, source):
+    """Specialize the two common player sizes without scanning actors per pixel."""
+    fragments = {
+        "STEP_X": "if g.motion_box == SWEPT_BOX { return move_box(mut g, false, speed) }",
+        "STEP_Y": "if g.motion_box == SWEPT_BOX { return move_box(mut g, true, speed) }",
+        "UPPER_ROW": "(g.motion_box == TALL_BOX && top != 0 && side_wall(mut g, col.to_u8(), top - 1, right)) ||",
+        "CEILING": """if !down && g.motion_box == TALL_BOX {
+        let head = next >> 7
+        if head != g.fy >> 7 && (head == 0 || row_wall(mut g, (head - 1).to_u8(), false)) {
+            g.fy = (head + 1) << 7
+            return true
+        }
+        let stopped = next != g.fy + speed
+        g.fy = next
+        return stopped
+    }""",
+    }
+    for key, code in fragments.items():
+        source = source.replace("// BOX_" + key, code if project.hitboxes else "")
+    return source
+
+
 def controller_module(project):
     parts = ["namespace game", constants(project)]
     if project.modes.intersection(CONTROLLERS):
@@ -321,7 +364,9 @@ def controller_module(project):
         calls = []
         dashes = dash_modes(project)
         if dashes:
-            parts.append((templates / "dash.blood").read_text().rstrip())
+            dash_source = (templates / "dash.blood").read_text().rstrip()
+            landing = "if g.boxed { return clear_box(mut g, x, y) }" if project.hitboxes else ""
+            parts.append(dash_source.replace("// BOX_LANDING", landing))
         before, dispatch = "", ""
         if project.state_modes:
             cooling = "g.dash_delay != 0" if dashes else "false"
@@ -355,6 +400,8 @@ def controller_module(project):
                         source += dash
                     else:
                         source = source.replace("// DASH", "").rstrip()
+                if name == "platform":
+                    source = platform_geometry(project, source)
                 if name == "shooter":
                     source = source.replace(
                         "// RESET_WALL", "g.hit_wall = false" if wall_group(project) else ""
@@ -373,8 +420,7 @@ def controller_module(project):
                     )
                 parts.append(source)
         parts.append(
-            (templates / "motion.blood")
-            .read_text()
+            motion_geometry(project, (templates / "motion.blood").read_text())
             .replace(
                 "// RESET_PLATFORM", "reset_platform(mut g)" if "PLATFORM" in project.modes else ""
             )
@@ -486,6 +532,7 @@ def configure(source, project):
         or project.parallax
         or project.travel
         or project.shots
+        or project.hitboxes
         or any(len(scene["actors"]) > 3 for scene in project.scenes)
     )
     step_speed = """let phase = 0u8
@@ -498,10 +545,22 @@ def configure(source, project):
         distance += g.player_speed
         if distance > 128 { distance = 128 }
         let phase = distance >> 4"""
+    reset_boxes = ""
+    if project.hitboxes:
+        reset_boxes = "g.boxed = false"
+        if moving:
+            reset_boxes += "\n                g.motion_box = 0"
+        if project.slopes or project.ladders:
+            reset_boxes += "\n                g.middle_x = 128; g.middle_y = 64; g.foot_y = 128"
     return (
         source.replace("// STEP_SPEED", step_speed)
         .replace("// MODE_CONTROLS", "\n                ".join(step))
         .replace("// GRID_WALK", walk)
+        .replace("// RESET_BOXES", reset_boxes)
+        .replace(
+            "// BOX_GRID",
+            "if g.boxed { return box_blocked(mut g, x, y) }" if project.hitboxes else "",
+        )
         .replace("// MODE_BOOT", "gbc.Console.double_speed()" if fast else "")
         .replace("// MODE_BOUND", bound)
         .replace("// MODE_IDLE", "\n    ".join(idle))

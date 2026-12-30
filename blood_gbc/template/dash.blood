@@ -48,6 +48,7 @@ fn clear_landing(mut g: World, distance: i16) -> bool needs { gbc.Console } {
     let y = g.fy
     if g.facing < 2 { x = dash_target(x, distance, (g.width.to_i16() - 2) << 7, g.facing == 1) }
     else { y = dash_target(y, distance, (g.height.to_i16() - 1) << 7, g.facing == 2) }
+    // BOX_LANDING
     let row = y >> 7
     while row <= (y + 127) >> 7 {
         let col = x >> 7

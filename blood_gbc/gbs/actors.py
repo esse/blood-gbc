@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .. import CompileError
 from ..driver import PACKAGE
-from . import camera
+from . import boxes, camera
 from .animations import slot
 from .engines import CONTROLLERS, pushes
 from .project import direction, number
@@ -25,6 +25,7 @@ COMMANDS = {
     "EVENT_ACTOR_PUSH",
     "EVENT_ACTOR_START_UPDATE",
     "EVENT_ACTOR_STOP_UPDATE",
+    "EVENT_ACTOR_SET_COLLISION_BOX",
     "EVENT_ACTOR_COLLISIONS_DISABLE",
     "EVENT_ACTOR_COLLISIONS_ENABLE",
 }
@@ -41,8 +42,9 @@ def fields(project, count):
     yield ("offset_y", "u8", 0)
     if project.actor_masks:
         yield ("actor_mask", f"[u8; {count}]", f"[0; {count}]")
-    if project.travel:
+    if project.travel or project.hitboxes:
         yield ("actor_count", "u8", 0)
+    if project.travel:
         yield ("walker", "u8", 0)
         yield ("speeds", f"[u8; {count + 1}]", f"[16; {count + 1}]")
         yield ("player_speed", "u8", speed(project.settings.get("startMoveSpeed", 1)))
@@ -118,6 +120,8 @@ def visibility(events, index, cmd):
 def event(events, cmd, args):
     index = events.actor_index(args.get("actorId"))
     actor = slot(index)
+    if cmd == "EVENT_ACTOR_SET_COLLISION_BOX":
+        return boxes.change(events, index, args)
     if cmd in (
         "EVENT_ACTOR_HIDE",
         "EVENT_ACTOR_SHOW",
@@ -202,6 +206,15 @@ def module(project):
             body.append(f"if g.engine >= ADVENTURE {{ return g.f{axis} >> 4 }}")
         body.append(f"(g.{axis}.to_i16() << 3) + g.offset_{axis}.to_i16()" if grid else "0")
         source = source.replace(f"// HERO_{axis.upper()}", "\n    ".join(body))
+        clip = ""
+        if project.hitboxes:
+            side, vertical = ("y", "false") if axis == "x" else ("x", "true")
+            clip = f"""if g.boxed {{
+                let stop = box_step(mut g, actor, {vertical}, {axis} << 4, n{axis} << 4, {side} << 4, walls, others, true) >> 4
+                if stop != n{axis} {{ n{axis} = stop; t{axis} = stop }}
+            }}"""
+        source = source.replace(f"// BOX_TRAVEL_{axis.upper()}", clip)
+    source = source.replace("GRID_TEST ", "!g.boxed && " if project.hitboxes else "")
     reset = []
     if project.run_animation:
         reset.append("g.running = false")

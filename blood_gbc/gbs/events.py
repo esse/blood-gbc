@@ -126,6 +126,7 @@ class Events:
         self.loaded_slots = set()
         self.fired_slots = set()
         self.masked_actors = set()
+        self.dynamic_boxes = False
         self.compiled_scripts = {}
         self.compiling = set()
         self.distance_checks = False

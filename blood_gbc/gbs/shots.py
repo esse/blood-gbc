@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
+from . import boxes
 from .actors import facing, position
 from .animations import slot
 from .engines import dash_modes, wall_group
@@ -151,12 +152,14 @@ def command(events, cmd, args):
     ]
 
 
-def overlap(x, y, target, scene, width, height):
+def overlap(x, y, target, scene, shape):
     tx, ty = position(scene, target)
+    left, top, width, height = shape
     active = "g.player_visible" if target is None else f"g.visible[{target}]"
     return (
-        f"{active} && g.solid[{slot(target)}] && {x} > {tx} - {width} && {x} < {tx} + {width} && "
-        f"{y} > {ty} - {height} && {y} < {ty} + {height}"
+        f"{active} && g.solid[{slot(target)}] && "
+        f"{x} > {tx} - ({left + width}i16) && {x} < {tx} + ({16 - left}i16) && "
+        f"{y} > {ty} - ({top + height}i16) && {y} < {ty} + ({8 - top}i16)"
     )
 
 
@@ -164,6 +167,7 @@ class Collisions:
     def __init__(self, room):
         self.room = room
         self.targets = []
+        self.contacts = {}
         self.player = {}
 
     def scripts(self, obj, prefix):
@@ -200,29 +204,43 @@ class Collisions:
         if room.scene["mode"] != "LOGO":
             code = room.events.script(actor) + self.player.get(group, [])
             if code:
-                room.project.contacts = True
-                room.bodies["setup"].append(f"g.contact[{index}] = false")
-                px, py = position(room.scene, None)
-                test = overlap(px, py, index, room.scene, 16, 8)
-                if room.scene["mode"] in dash_modes(room.project):
-                    test = "g.dash_mask & 4 != 0 && " + test
-                room.bodies["scene_update"].extend(
-                    [
-                        f"if g.player_visible && g.solid[0] && {test} {{",
-                        f"    if !g.contact[{index}] {{",
-                        f"        g.contact[{index}] = true",
-                        *indent(indent(code)),
-                        "    }",
-                        "} else {",
-                        f"    g.contact[{index}] = false",
-                        "}",
-                    ]
-                )
+                self.contacts[index] = code
         return True
+
+    def contact(self, index):
+        if index not in self.contacts:
+            return
+        room = self.room
+        room.project.contacts = True
+        room.bodies["setup"].append(f"g.contact[{index}] = false")
+        px, py = position(room.scene, None)
+        if room.boxed:
+            tx, ty = position(room.scene, index)
+            test = (
+                f"g.visible[{index}] && g.solid[{index + 1}] && "
+                f"game.body_contact(g.boxes[0], {px}, {py}, g.boxes[{index + 1}], {tx}, {ty})"
+            )
+        else:
+            test = overlap(px, py, index, room.scene, boxes.FEET)
+        if room.scene["mode"] in dash_modes(room.project):
+            test = "g.dash_mask & 4 != 0 && " + test
+        room.bodies["scene_update"].extend(
+            [
+                f"if g.player_visible && g.solid[0] && {test} {{",
+                f"    if !g.contact[{index}] {{",
+                f"        g.contact[{index}] = true",
+                *indent(indent(self.contacts[index])),
+                "    }",
+                "} else {",
+                f"    g.contact[{index}] = false",
+                "}",
+            ]
+        )
 
     def hits(self, profile):
         scene = self.room.scene
         body = ["let x = g.shots[i].x >> 4", "let y = g.shots[i].y >> 4"]
+        shape = boxes.sprite(self.room.project, profile.sprite, boxes.SHOT)
         targets = self.targets.copy()
         if scene["mode"] != "LOGO":
             targets.append(("player", None, self.player))
@@ -231,7 +249,14 @@ class Collisions:
                 continue
             code = scripts[profile.group]
             token = index + 1 if index is not None else 255
-            body.append(f"if {overlap('x', 'y', index, scene, 12, 8)} {{")
+            if self.room.boxed:
+                tx, ty = position(scene, index)
+                active = "g.player_visible" if index is None else f"g.visible[{index}]"
+                test = boxes.intersects(index, tx, ty, "x", "y", shape)
+                hit = f"{active} && g.solid[{slot(index)}] && {test}"
+            else:
+                hit = overlap("x", "y", index, scene, shape)
+            body.append(f"if {hit} {{")
             if profile.destroy:
                 body.append("    g.shots[i].kind = 0")
             else:

@@ -205,6 +205,7 @@ class Project:
     fades: bool = False
     mutable_colors: bool = False
     updates: bool = False
+    hitboxes: bool = False
     actor_masks: bool = False
     travel: bool = False
     parallax: bool = False

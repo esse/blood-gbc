@@ -147,6 +147,7 @@ fn between(a: u8, b: u8, pixels: u8) -> u16 {
 // Two adjacent tiles form the player's footprint. Probe the leading edge.
 @overflow(wrap)
 fn blocked(mut g: World, x: u8, y: u8) -> bool needs { gbc.Console } {
+    // BOX_GRID
     if occupied(mut g, x, y) { return true }
     if g.facing == 0 { return collision(g.scene, x + 1, y) & 4 != 0 }
     if g.facing == 1 { return collision(g.scene, x, y) & 8 != 0 }
@@ -182,6 +183,7 @@ pub fn main() {
         while g.scene < 255 {
             if g.next {
                 g.next = false
+                // RESET_BOXES
                 // RESET_INPUT
                 // RESET_TIMERS
                 // RESET_SHOTS
