@@ -129,6 +129,7 @@ SIMPLE = {
     "variableDec": ("DEC_VALUE", "variable"),
     "variableSetToValue": ("SET_VALUE", "variable value"),
     "variableSetToScriptValue": ("SET_VALUE", "variable value"),
+    "actorSetFrameToScriptValue": ("ACTOR_SET_FRAME", "actorId frame"),
     "actorSetPositionToScriptValues": ("ACTOR_SET_POSITION", "actorId x y units"),
     "actorSetDirectionToScriptValue": ("ACTOR_SET_DIRECTION", "actorId direction"),
     "sceneSwitchUsingScriptValues": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
@@ -142,6 +143,16 @@ SIMPLE = {
     "engineFieldSetToDefault": ("ENGINE_FIELD_SET", "engineFieldKey"),
     "engineFieldStoreInVariable": ("ENGINE_FIELD_STORE", "engineFieldKey value"),
     "scriptEnd": ("END", ""),
+}
+
+
+ACTIVE_ACTOR = {
+    "actorSetDirection": ("SET_DIRECTION", "direction"),
+    "actorSetPosition": ("SET_POSITION", "x y units"),
+    "actorSetState": ("SET_STATE", "spriteStateId loopAnim"),
+    "actorSetAnimationSpeed": ("SET_ANIMATION_SPEED", "speed"),
+    "actorSetAnimate": ("SET_ANIMATE", "animate"),
+    "actorSetFrame": ("SET_FRAME", "frame"),
 }
 
 
@@ -193,10 +204,15 @@ class Expansion:
             self.emit(
                 "ACTOR_HIDE" if name == "actorHide" else "ACTOR_SHOW", actorId=arg(0, self.actor)
             )
-        elif name == "actorSetDirection":
-            self.emit("ACTOR_SET_DIRECTION", actorId=self.actor, direction=arg(0))
-        elif name == "actorSetPosition":
-            self.emit("ACTOR_SET_POSITION", actorId=self.actor, x=arg(0), y=arg(1))
+        elif name in ACTIVE_ACTOR:
+            command, names = ACTIVE_ACTOR[name]
+            if len(args) > len(names.split()):
+                raise PluginError(f"extra arguments to {name}")
+            self.emit(
+                "ACTOR_" + command,
+                actorId=self.actor,
+                **{k: arg(i) for i, k in enumerate(names.split())},
+            )
         elif name == "ifScriptValue":
             self.emit("IF", paths(1), condition=arg(0))
         elif name == "ifInput":

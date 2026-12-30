@@ -67,6 +67,8 @@ fn start_motion(mut g: World) needs { gbc.Console } {
     g.drop = 0
     g.extra = 0
     g.phase = 0
+    // RESET_RUN
+    // RESET_PUSH
     // RESET_DASH
     // RESET_PLATFORM
     let cx = aim(g.fx, g.width, 20)
@@ -194,6 +196,7 @@ fn motion(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     // MODE_STEP
     if g.next { return }
     g.moving = g.fx != px || g.fy != py
+    // ADVENTURE_PUSH
     g.x = (g.fx >> 7).to_u8()
     g.y = (g.fy >> 7).to_u8()
     if g.engine != SHMUP {

@@ -1,0 +1,10 @@
+if g.engine == ADVENTURE {
+        if keys & 15 != 0 && !g.moving && !g.dashing {
+            if g.push_timer >= PUSH_DELAY { g.pushing = true }
+            else { g.push_timer += 1 }
+        } else {
+            g.push_timer = 0
+            g.pushing = false
+        }
+        if g.pushing { g.moving = true }
+    }

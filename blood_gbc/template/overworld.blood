@@ -3,8 +3,8 @@ namespace game
 
 // WORLD_DECLARATION
 
-pub fn pause(frames: u16) needs { gbc.Console } {
-    for i in 0..frames.to_u64() { gbc.Console.present() }
+pub fn pause(mut g: World, frames: u16) needs { gbc.Console } {
+    for i in 0..frames.to_u64() { idle(mut g) }
 }
 
 pub fn contains(values: [i16], needle: i16) -> bool {

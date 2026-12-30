@@ -84,6 +84,7 @@ fn drop_input(keys: u8, pressed: u8) -> bool {
 @overflow(wrap)
 fn platform_x(mut g: World, keys: u8) needs { gbc.Console } {
     let running = PLAT_RUN && keys & PLAT_RUN_KEY != 0
+    // RUN_ANIMATION
     let speed = if running { RUN_SPEED } else { WALK_SPEED }
     let accel = if running { RUN_ACCEL } else { WALK_ACCEL }
     let x = axis(keys, gbc.RIGHT, gbc.LEFT, speed)

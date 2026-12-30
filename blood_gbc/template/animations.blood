@@ -1,0 +1,37 @@
+// Dynamic states keep a local clock so a one-shot animation stays on its
+// last frame, even when the shared 8-bit scene tick wraps.
+namespace game
+
+@derive(Copy)
+pub struct Animation {
+    state: u8,
+    shown: u8,
+    pose: u8,
+    frame: u8,
+    delay: u8,
+    speed: u8,
+    playing: bool,
+    looping: bool,
+}
+
+@overflow(wrap)
+pub fn animation_frame(mut a: Animation, pose: u8, state: u8, count: u8) -> u8 {
+    if state != a.shown || pose != a.pose {
+        if a.pose != 255 { a.frame = 0 }
+        a.delay = 0
+        a.shown = state
+        a.pose = pose
+    }
+    if a.frame >= count { a.frame = 0 }
+    let frame = a.frame
+    if count > 1 && (a.playing || pose >= 4) && a.speed != 255 {
+        a.delay += 1
+        // GB Studio encodes the animation tick as a mask. For example,
+        // speed 3 advances once every four display updates.
+        if a.delay & a.speed == 0 {
+            if a.frame + 1 < count { a.frame += 1 }
+            else if a.looping { a.frame = 0 }
+        }
+    }
+    frame
+}

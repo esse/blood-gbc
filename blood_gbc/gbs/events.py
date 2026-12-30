@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import shots
+from . import animations, shots
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -98,7 +98,7 @@ def sound_effect(project, args):
         )
     result = [f"gbc.Console.effect({channel}, {value}, {frames}, {levels.index(priority)})"]
     if args.get("wait", True):
-        result.append(f"game.pause({frames})")
+        result.append(f"game.pause(mut g, {frames})")
     return result
 
 
@@ -107,6 +107,7 @@ class Events:
         self.project = project
         self.scene = scene
         self.ui = ui
+        self.animations = animations.Animations(project, scene)
         self.functions = []
         self.custom = []
         self.shots = {}
@@ -477,7 +478,7 @@ class Events:
                 or not 0 <= count <= (65535 if frames else 1092)
             ):
                 raise Unsupported("EVENT_WAIT requires a constant duration")
-            return [f"game.pause({round(count * (1 if frames else 60))})"]
+            return [f"game.pause(mut g, {round(count * (1 if frames else 60))})"]
         if cmd.startswith("EVENT_IF"):
             test = self.condition(cmd, args)
             yes = self.block(children.get("true", []), depth + 1)
@@ -549,6 +550,10 @@ class Events:
                 "EVENT_DEC_VALUE": "-= 1",
             }
             return [f"{variable} {change[cmd]}"]
+        if cmd in animations.COMMANDS:
+            return self.animations.event(
+                self.actor_index(args.get("actorId")), cmd, args, self.expr
+            )
         if cmd in (
             "EVENT_ACTOR_HIDE",
             "EVENT_ACTOR_SHOW",

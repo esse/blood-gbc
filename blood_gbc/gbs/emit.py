@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import engines, shots
+from . import animations, engines, shots
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -81,6 +81,7 @@ def main_module(project):
         ("vars", f"[i16; {variables}]", f"[0; {variables}]"),
     ]
     fields.extend(engines.fields(project))
+    fields.extend(animations.fields(project))
     fields.extend(shots.fields(project, count))
     for array in project.arrays.values():
         length = array["length"]
@@ -234,7 +235,7 @@ class Room:
                 collision.append(f"if y >= {y} && y < {end} {{ return walls_{band}(x, y) }}")
         collision.append("0")
 
-    def sprite(self, item, frames, name, player=False):
+    def sprite(self, item, frames, name, player=False, dynamic=False):
         poses = tuple(frames if player else frames[:4])
         maximum = max(len(raw) // 4 for group in poses for raw in group)
         if not maximum:
@@ -246,7 +247,7 @@ class Room:
         speed = number(item.get("animSpeed") or 8, "animation speed", 255, 0)
         fixed = number(item.get("frame", 0), "sprite frame")
         loop = item.get("loopAnim", True)
-        key = (poses, animate, speed, fixed, loop)
+        key = (poses, animate, speed, fixed, loop, dynamic)
         if key in self.drawers:
             return self.drawers[key]
         self.drawers[key] = name
@@ -259,8 +260,15 @@ class Room:
         body = []
         for group, indexes in choices.items():
             body.append("if " + " || ".join(f"pose == {i}" for i in indexes) + " {")
-            animated = len(group) > 1 and animate
-            if animated:
+            if len(group) > 255:
+                raise CompileError("an animation exceeds 255 frames")
+            animated = len(group) > 1 and (animate or dynamic)
+            if dynamic:
+                variable = "frame" if animated else "_"
+                body.append(
+                    f"    let {variable} = game.animation_frame(mut anim, pose, state, {len(group)})"
+                )
+            elif animated:
                 if loop:
                     body.append(f"    let frame = (tick / {max(1, speed)}) % {len(group)}")
                 else:
@@ -293,23 +301,30 @@ class Room:
                 )
             body.append("}")
         body.append("first")
+        clock = "mut anim: game.Animation, state: u8" if dynamic else "tick: u8"
         self.functions.append(
-            function(name, "first: u8, x: u8, y: u8, pose: u8, tick: u8", body, "u8")
+            function(name, "first: u8, x: u8, y: u8, pose: u8, " + clock, body, "u8")
         )
         return name
 
-    def draw_actor(self, name, i, pinned):
+    def draw_actor(self, name, i, pinned, dynamic):
         # Share camera culling and coordinate translation between actors
         # using the same poses. Large scenes stay within a single ROM bank.
         wrapper = name + ("_pinned" if pinned else "_world")
         if wrapper not in self.drawers:
             self.drawers[wrapper] = wrapper
+            xy = "(ax - cx).to_u8(), (ay - cy).to_u8() - 8"
+            draw = (
+                f"{name}(mut g, first, {xy})"
+                if dynamic
+                else f"{name}(first, {xy}, g.actor_dir[i], g.tick)"
+            )
             body = [
                 "if !g.visible[i] { return first }",
                 "let ax = g.actor_x[i].to_u16() * 8",
                 "let ay = g.actor_y[i].to_u16() * 8",
                 "if ax + 24 <= cx || ax >= cx + 168 || ay + 16 <= cy || ay >= cy + 160 { return first }",
-                f"{name}(first, (ax - cx).to_u8(), (ay - cy).to_u8() - 8, g.actor_dir[i], g.tick)",
+                draw,
             ]
             self.functions.append(
                 function(
@@ -319,41 +334,86 @@ class Room:
         camera = "0, 0" if pinned else "cx, cy"
         self.bodies["scene_draw"].append(f"first = {wrapper}(mut g, {i}, first, {camera})")
 
-    def actors(self):
-        settings = self.project.settings
-        defaults = settings.get("defaultPlayerSprites", {})
-        default_player = defaults.get(self.scene.get("type", "TOPDOWN")) or defaults.get(
-            self.scene["mode"]
+    def animated(self, index, state_ids):
+        """One state is visible at a time, so budget the largest pose across states."""
+        plans = self.events.animations
+        item = plans.item(index)
+        player = index is None
+        name = "player" if player else f"actor_{index}"
+        ref = f"g.animations[{animations.slot(index)}]"
+        body = [f"let state = {ref}.state"]
+        if player:
+            for guard, state in reversed(plans.overrides):
+                body.append(f"if {guard} {{ state = {state} }}")
+        states = plans.states(index) or [{}]
+        base = maximum = self.slots
+        for state in sorted(state_ids):
+            frames = self.graphics.frames(
+                item.get("spriteSheetId"), item.get("paletteId"), player=player, state_number=state
+            )
+            self.slots = base
+            draw = self.sprite(item, frames, f"{name}_state_{state}", player, dynamic=True)
+            maximum = max(maximum, self.slots)
+            if draw:
+                pose = (
+                    animations.player_pose(self.scene["mode"], states[state])
+                    if player
+                    else f"g.actor_dir[{index}]"
+                )
+                body.extend(
+                    [
+                        f"if state == {state} {{",
+                        f"    let pose = {pose}",
+                        f"    return {draw}(first, x, y, pose, mut {ref}, state)",
+                        "}",
+                    ]
+                )
+        self.slots = maximum
+        suffix = ", walking: bool" if player else ""
+        self.functions.append(
+            function(
+                name, "mut g: game.World, first: u8, x: u8, y: u8" + suffix, [*body, "first"], "u8"
+            )
         )
-        key = (
-            self.scene.get("playerSpriteSheetId")
-            or default_player
-            or settings.get("playerSpriteSheetId")
-        )
-        if self.scene["mode"] != "LOGO":
-            player = self.graphics.frames(key, settings.get("playerPaletteId"), player=True)
-            self.sprite({"animSpeed": settings.get("startAnimSpeed")}, player, "player", True)
+        return name
+
+    def draw_sprites(self):
+        # Scripts, including the children of input and collision events, must
+        # be expanded before selecting the reachable sprite states.
+        plans = self.events.animations
+        self.bodies["setup"].extend(plans.setup())
         draw = self.bodies["scene_draw"]
         draw.append("let first = 0u8")
-        if self.slots:
-            pose = "if walking { g.facing + 4 } else { g.facing }"
-            states = self.project.asset("sprite", key).get("states", []) if key else []
-            animation = states[0].get("animationType") if states else None
-            if self.scene["mode"] == "PLATFORM" and animation == "platform_player":
-                pose = (
-                    "if g.climbing { 6u8 } else if !g.grounded { (g.facing & 1) + 2 } "
-                    "else if walking { (g.facing & 1) + 4 } else { g.facing & 1 }"
-                )
-            elif self.scene["mode"] == "POINTNCLICK" and animation == "cursor":
-                pose = "if hover(mut g, g.x, g.y) { 1u8 } else { 0u8 }"
-            draw.extend(
-                [
-                    "if g.player_visible {",
-                    f"    let pose = {pose}",
-                    "    first = player(first, x, y, pose, g.tick)",
-                    "}",
-                ]
-            )
+        if self.scene["mode"] != "LOGO":
+            if None in plans.used:
+                self.animated(None, plans.used[None])
+                draw.append("if g.player_visible { first = player(mut g, first, x, y, walking) }")
+            else:
+                item = plans.player
+                frames = self.graphics.frames(item["spriteSheetId"], item["paletteId"], player=True)
+                name = self.sprite(item, frames, "player", True)
+                if name:
+                    pose = animations.player_pose(
+                        self.scene["mode"], (plans.states(None) or [{}])[0]
+                    )
+                    draw.extend(
+                        [
+                            "if g.player_visible {",
+                            f"    let pose = {pose}",
+                            f"    first = {name}(first, x, y, pose, g.tick)",
+                            "}",
+                        ]
+                    )
+        for i, obj in enumerate(self.scene["actors"]):
+            if i in plans.used:
+                name = self.animated(i, plans.used[i])
+            else:
+                parts = self.graphics.frames(obj.get("spriteSheetId"), obj.get("paletteId"))
+                name = self.sprite(obj, parts, f"actor_{i}")
+            if name:
+                self.draw_actor(name, i, obj.get("isPinned"), i in plans.used)
+
+    def actors(self):
         setup = self.bodies["setup"]
         if self.project.modes != {"TOPDOWN"}:
             setup.append(f"g.engine = {engines.MODES.index(self.scene['mode'])}")
@@ -376,10 +436,6 @@ class Room:
                     f"{visible} = true",
                 ]
             )
-            parts = self.graphics.frames(obj.get("spriteSheetId"), obj.get("paletteId"))
-            name = self.sprite(obj, parts, f"actor_{i}")
-            if name:
-                self.draw_actor(name, i, obj.get("isPinned"))
             self.bodies["start"] += self.events.script(obj, "startScript")
             update = self.events.script(obj, "updateScript")
             if update:
@@ -438,6 +494,7 @@ class Room:
             )
         if self.bodies["scroll_events"]:
             self.bodies["start"].append("scroll_events(mut g, 4096, 4096)")
+        self.draw_sprites()
         self.collisions.emit()
         self.project.updates |= bool(self.bodies["scene_update"])
         self.bodies["setup"].append("load_art()")

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .. import CompileError
 from ..art import Patterns, palettes_for, rgb555, tile_upload
+from .animations import state_index
 from .project import Project, number, objects, unpack
 
 DEFAULTS = {
@@ -284,7 +285,7 @@ class Graphics:
                 parts.extend(self.piece(data, x, y + row, flags))
         return bytes(parts)
 
-    def frames(self, key, palette_id="", *, player=False, state_id=None):
+    def frames(self, key, palette_id="", *, player=False, state_id=None, state_number=0):
         if not key:
             if player:
                 self.project.warn(
@@ -319,9 +320,7 @@ class Graphics:
                 )
         states = objects(sprite.get("states", []), "sprite states")
         if state_id:
-            states = [state for state in states if state.get("id") == state_id]
-            if not states:
-                raise CompileError(f"sprite {key!r} has no state {state_id!r}")
+            state_number = state_index(states, key, state_id)
         if not states:
             # Older projects may have only a 16x16, 48x16 or 96x16 sheet.
             if image.width not in (16, 48, 96) or image.height != 16:
@@ -348,11 +347,7 @@ class Graphics:
                     frames.append(bytes(data))
                 result.append(tuple(frames))
             return result
-        state = states[0]
-        if len(states) > 1 and state_id is None:
-            self.project.warn(
-                f"{self.scene['label']}: using the first animation state of sprite {key!r}"
-            )
+        state = states[state_number]
         animations = objects(state.get("animations"), "sprite animations")
         kind = state.get("animationType", "fixed")
         if kind not in (

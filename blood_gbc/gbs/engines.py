@@ -77,6 +77,10 @@ def dash_modes(project):
     }
 
 
+def pushes(project):
+    return "ADVENTURE" in project.modes and enabled(project, "FEAT_ADVENTURE_PUSH", 0)
+
+
 def fields(project):
     if project.modes == {"TOPDOWN"}:
         return []
@@ -87,6 +91,8 @@ def fields(project):
         result.extend(PLATFORM_FIELDS)
     if dash_modes(project):
         result.extend(DASH_FIELDS)
+    if pushes(project):
+        result += [("push_timer", "u8", 0), ("pushing", "bool", "false")]
     for mode, switches in SWITCHES.items():
         if mode in project.modes:
             for name, field in switches.items():
@@ -284,8 +290,8 @@ def constants(project):
     define("DASHES", bool(modes))
     for mode in sorted(modes):
         dash_settings(project, mode, define)
-    if "ADVENTURE" in project.modes and flag("FEAT_ADVENTURE_PUSH", 0):
-        project.warn("ADVENTURE: the PUSH option requires a custom controller")
+    if pushes(project):
+        define("PUSH_DELAY", number(get("adv_push_delay_frames", 5), "adv_push_delay_frames", 60))
     return "\n".join(lines)
 
 
@@ -303,6 +309,9 @@ def controller_module(project):
                 source = (templates / (name + ".blood")).read_text().rstrip()
                 if mode in ("ADVENTURE", "PLATFORM"):
                     source, _, dash = source.partition("// DASH_ROUTINE")
+                    source = source.replace(
+                        "// RUN_ANIMATION", "g.running = running" if project.run_animation else ""
+                    )
                     if mode in dashes:
                         source = source.replace(
                             "// DASH", f"if {name}_dash(mut g, keys, pressed) {{ return }}"
@@ -338,6 +347,14 @@ def controller_module(project):
                 "if joins_ramp(mut g, x, y, right) { return false }" if project.slopes else "",
             )
             .replace("// RESET_DASH", "reset_dash(mut g)" if dashes else "")
+            .replace("// RESET_RUN", "g.running = false" if project.run_animation else "")
+            .replace(
+                "// RESET_PUSH", "g.pushing = false; g.push_timer = 0" if pushes(project) else ""
+            )
+            .replace(
+                "// ADVENTURE_PUSH",
+                (templates / "push.blood").read_text().strip() if pushes(project) else "",
+            )
             .replace("// WALL_CONTACT", "g.hit_wall = true" if wall_group(project) else "")
             .replace("// MODE_STEP", "\n    ".join(calls))
             .rstrip()

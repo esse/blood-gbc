@@ -1,6 +1,7 @@
 @overflow(wrap)
 fn adventure(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     let running = ADV_RUN && keys & ADV_RUN_KEY != 0
+    // RUN_ANIMATION
     let speed = if running { ADV_RUN_SPEED } else { ADV_SPEED }
     let accel = if running { ADV_RUN_ACCEL } else { ADV_ACCEL }
     let x = axis(keys, gbc.RIGHT, gbc.LEFT, speed)
