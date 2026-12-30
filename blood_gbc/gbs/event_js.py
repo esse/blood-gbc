@@ -179,6 +179,10 @@ SIMPLE = {
     "actorSetDirectionToScriptValue": ("ACTOR_SET_DIRECTION", "actorId direction"),
     "sceneSwitchUsingScriptValues": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
     "sceneSwitch": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
+    "timerRestart": ("TIMER_RESTART", "timer"),
+    "timerDisable": ("TIMER_DISABLE", "timer"),
+    "sceneUpdatePause": ("SCENE_UPDATE_PAUSE", ""),
+    "sceneUpdateResume": ("SCENE_UPDATE_RESUME", ""),
     "cameraMoveToScriptValues": ("CAMERA_MOVE_TO", "x y speed units"),
     "cameraSetBoundsToScriptValues": ("CAMERA_SET_BOUNDS", "x y width height units"),
     "cameraSetPropertyToScriptValue": ("CAMERA_PROPERTY_SET", "property value"),
@@ -288,6 +292,14 @@ class Expansion:
             )
         elif name == "inputScriptSet":
             self.emit("SET_INPUT_SCRIPT", {"true": arg(2, [])}, input=arg(0), override=arg(1))
+        elif name == "timerScriptSet":
+            self.emit(
+                "SET_TIMER_SCRIPT",
+                {"script": arg(1, [])},
+                frames=arg(0, 600),
+                units="frames",
+                timer=arg(3, 1),
+            )
         elif name == "cameraShakeScriptValue":
             axes = (truth(arg(0)), truth(arg(1)))
             if any(axes):

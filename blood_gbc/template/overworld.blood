@@ -131,6 +131,7 @@ fn show(mut g: World, cx: u16, cy: u16, x: u8, y: u8, walking: bool) needs { gbc
     // MODE_DEBUG
     gbc.Console.present()
     g.tick += 1
+    // TIMER_TICK
 }
 
 @overflow(wrap)
@@ -182,6 +183,7 @@ pub fn main() {
             if g.next {
                 g.next = false
                 // RESET_INPUT
+                // RESET_TIMERS
                 // RESET_SHOTS
                 gbc.Console.screen_off()
                 gbc.Console.window(0, 0, b"")
@@ -193,6 +195,7 @@ pub fn main() {
                 previous = gbc.Console.buttons()
             } else {
                 idle(mut g)
+                // TIMER_SCRIPTS
                 // MUSIC_UPDATE
                 let keys = gbc.Console.buttons()
                 let pressed = keys & (keys ^ previous)

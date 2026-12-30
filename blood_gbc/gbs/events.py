@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import actors, animations, camera, scripts, shots, states
+from . import actors, animations, camera, scripts, shots, states, timers
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -444,6 +444,11 @@ class Events:
             return self.menu(cmd, args)
         if cmd == "EVENT_AWAIT_INPUT":
             return [f"game.await_input({buttons(args)})"]
+        if cmd in timers.COMMANDS:
+            return timers.command(self, cmd, args, children, depth)
+        if cmd in ("EVENT_SCENE_UPDATE_PAUSE", "EVENT_SCENE_UPDATE_RESUME"):
+            self.project.pause_events = True
+            return [f"g.paused = {str(cmd.endswith('PAUSE')).lower()}"]
         if cmd in camera.COMMANDS:
             return camera.command(self, cmd, args)
         if cmd in states.COMMANDS:

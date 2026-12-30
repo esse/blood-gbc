@@ -424,6 +424,8 @@ def configure(source, project):
             raise CompileError("topdown_grid must be 8 or 16")
     if moving:
         step.append("if g.engine >= ADVENTURE { motion(mut g, keys, pressed) }")
+    if project.pause_events and step:
+        step = ["if !g.paused {", *["    " + item for item in step], "}"]
     place, idle, debug = [], [], []
     if special:
         debug.append("gbc.Console.write(16, g.engine)")

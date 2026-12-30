@@ -199,6 +199,8 @@ class Project:
     routines: list[tuple[int, str]] = field(default_factory=list)
     inputs: list[tuple[list[int], str]] = field(default_factory=list)
     input_events: bool = False
+    timers: dict[int, list[str]] = field(default_factory=dict)
+    pause_events: bool = False
     updates: bool = False
     travel: bool = False
     parallax: bool = False
