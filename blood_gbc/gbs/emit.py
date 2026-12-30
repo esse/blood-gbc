@@ -459,6 +459,8 @@ class Room:
             setup.append(f"g.bound_{edge} = {limit}")
         if len(self.scene["actors"]) > 255:
             raise CompileError("a room cannot have more than 255 actors")
+        if self.scene["mode"] in engines.CONTROLLERS:
+            setup.append(f"g.has_actors = {str(bool(self.scene['actors'])).lower()}")
         setup.append("g.solid[0] = true")
         for i, obj in enumerate(self.scene["actors"]):
             px, py = actors.initial(obj, "x"), actors.initial(obj, "y")

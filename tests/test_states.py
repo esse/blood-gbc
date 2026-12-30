@@ -47,6 +47,7 @@ def cart(tmp_path_factory):
             "type": adv,
             "script": [
                 write(0),
+                command("ACTOR_SET_MOVEMENT_SPEED", actorId="player", speed=2),
                 listen(adv, "knockbackStart", write(1)),
                 listen(adv, "knockbackEnd", write(2)),
                 listen(adv, "groundStart", add),

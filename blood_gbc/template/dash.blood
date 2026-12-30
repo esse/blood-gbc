@@ -31,7 +31,7 @@ fn request_dash(mut g: World, keys: u8, pressed: u8, directions: u8, chord: u8) 
 }
 
 @overflow(wrap)
-fn destination(pos: i16, distance: i16, limit: i16, back: bool) -> i16 {
+fn dash_target(pos: i16, distance: i16, limit: i16, back: bool) -> i16 {
     if back {
         if pos < distance { return 0 }
         return pos - distance
@@ -46,8 +46,8 @@ fn destination(pos: i16, distance: i16, limit: i16, back: bool) -> i16 {
 fn clear_landing(mut g: World, distance: i16) -> bool needs { gbc.Console } {
     let x = g.fx
     let y = g.fy
-    if g.facing < 2 { x = destination(x, distance, (g.width.to_i16() - 2) << 7, g.facing == 1) }
-    else { y = destination(y, distance, (g.height.to_i16() - 1) << 7, g.facing == 2) }
+    if g.facing < 2 { x = dash_target(x, distance, (g.width.to_i16() - 2) << 7, g.facing == 1) }
+    else { y = dash_target(y, distance, (g.height.to_i16() - 1) << 7, g.facing == 2) }
     let row = y >> 7
     while row <= (y + 127) >> 7 {
         let col = x >> 7

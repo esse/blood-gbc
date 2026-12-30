@@ -22,6 +22,7 @@ MOTION_FIELDS = [
     ("view_x", "u16", 0),
     ("view_y", "u16", 0),
     ("moving", "bool", "false"),
+    ("has_actors", "bool", "false"),
     ("grounded", "bool", "false"),
     ("climbing", "bool", "false"),
     ("drop", "u8", 0),
