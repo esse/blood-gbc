@@ -203,6 +203,7 @@ class Project:
     pause_events: bool = False
     history: bool = False
     fades: bool = False
+    mutable_colors: bool = False
     updates: bool = False
     actor_masks: bool = False
     travel: bool = False

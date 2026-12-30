@@ -71,6 +71,8 @@ Rooms with a positive `autoFadeSpeed` enter through a five-step palette fade. Th
 
 The `fade_style` field defaults to white (0). Set it to 1 for black. Scripts can also read and change the field. The [palette service](console.md) changes the background and object palettes together at VBlank. Movement pauses during a fade and timed audio continues. Explicit fade placement and automatic transition timing can differ from GB Studio. The [emulator tests](../tests/test_fades.py) compare each intermediate color against the original RGB555 image with scanline effects and sound enabled.
 
+`EVENT_PALETTE_SET_BACKGROUND` and `EVENT_PALETTE_SET_SPRITE` accept `palette0` through `palette7`. Supply a palette ID, `keep` to leave a slot alone or `restore` to recover the original room colors, including automatically packed colors. `EVENT_PALETTE_SET_UI` uses `palette` and updates the slot used by the dialogue window. If that slot is shared, background tiles using it change too. Games that switch palettes reserve 128 bytes in WRAM for the working colors. A change made during a blackout appears when the room fades in. Entering a new room loads that room's colors.
+
 ## Camera and parallax
 
 `scrollBounds` gives a rectangle in tiles that must fit the 20×18-tile screen inside the map. The report's `camera_bounds` lists the resulting allowable camera origins. Set or move the camera to a top-left position in tiles or pixels. An explicit pan releases following. Speed zero jumps to the target. Lock either or both axes to follow again, with optional directional scroll restrictions. Scripts can set bounds, offsets and dead zones, and apply horizontal, vertical or diagonal shake. The shooter continues its forced scroll.

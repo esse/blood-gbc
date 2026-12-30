@@ -122,6 +122,7 @@ class Events:
         self.owner = ""
         self.context = {}
         self.fades = False
+        self.palette_edits = {}
         self.camera_controls = False
         self.count = 0
         self.pages = 0
@@ -561,6 +562,8 @@ class Events:
                 *["    " + line for line in body],
                 "}",
             ]
+        if cmd in fades.PALETTES:
+            return fades.change(self, cmd, args)
         if cmd in ("EVENT_FADE_IN", "EVENT_FADE_OUT"):
             return fades.transition(self, cmd == "EVENT_FADE_OUT", args.get("speed", 2))
         if cmd == "EVENT_IDLE":

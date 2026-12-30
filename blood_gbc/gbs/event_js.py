@@ -204,6 +204,7 @@ SIMPLE = {
     "sceneSwitch": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
     "timerRestart": ("TIMER_RESTART", "timer"),
     "timerDisable": ("TIMER_DISABLE", "timer"),
+    "paletteSetUI": ("PALETTE_SET_UI", "palette"),
     "fadeIn": ("FADE_IN", "speed"),
     "fadeOut": ("FADE_OUT", "speed"),
     "idle": ("IDLE", ""),
@@ -273,6 +274,12 @@ class Expansion:
             if len(args) > len(names.split()):
                 raise PluginError(f"extra arguments to {name}")
             self.emit(command, **{k: arg(i) for i, k in enumerate(names.split())})
+        elif name in ("paletteSetBackground", "paletteSetSprite"):
+            ids = arg(0)
+            if not isinstance(ids, list) or len(ids) > 8:
+                raise PluginError("expected up to eight palette IDs")
+            cmd = "PALETTE_SET_BACKGROUND" if name.endswith("Background") else "PALETTE_SET_SPRITE"
+            self.emit(cmd, **{f"palette{i}": value for i, value in enumerate(ids)})
         elif name == "getProjectileIndex":
             keys = PROJECTILE_FIELDS.split()
             if len(args) > len(keys):

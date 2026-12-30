@@ -64,14 +64,10 @@ def palette(project, scene, slot, obj=False):
         and settings.get("colorMode") == "mono"
     ):
         key = "dmg"
-    values = palette_values(project, key)
-    if obj:
-        # Transparent, light, middle, dark. GB Studio leaves one shade unused.
-        values = [values[0], values[0], values[1], values[3]]
-    return values
+    return palette_values(project, key, obj)
 
 
-def palette_values(project, key):
+def palette_values(project, key, obj=False):
     colors = project.assets["palette"].get(key, {}).get("colors")
     if colors is None:
         if key not in DEFAULTS:
@@ -83,7 +79,11 @@ def palette_values(project, key):
         or not all(isinstance(s, str) for s in colors)
     ):
         raise CompileError(f"palette {key!r} must have four colors")
-    return [rgb555(s.removeprefix("#")) for s in colors]
+    values = [rgb555(s.removeprefix("#")) for s in colors]
+    if obj:
+        # Transparent, light, middle, dark. GB Studio leaves one shade unused.
+        return [values[0], values[0], values[1], values[3]]
+    return values
 
 
 def window_palette(project, palettes):
