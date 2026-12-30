@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .. import CompileError
+from . import states
 from .event_js import PluginError, read_event
 from .project import ASSET_DIRS, MODES, objects, read_json, safe_path
 
@@ -80,6 +81,11 @@ class Plugins:
         self.runtime = runtime
         self.native = native
         self.engines = []
+        self.constants = states.constants()
+        self.constant_layers = []
+        base = root / "assets/engine/engine.json"
+        if not native and base.is_file():
+            self.add_constants(read_json(safe_path(root, base)))
         self.inventory = {}
         self.events = {}
         self.scenes = {}
@@ -107,6 +113,8 @@ class Plugins:
         for name, paths in files.items():
             label = plugin_name(name.as_posix())
             self.load(label, directory / name, paths)
+        for _, _, _, spec in sorted(self.constant_layers):
+            self.add_constants(spec)
         for kind in ASSET_DIRS:
             for item in resources[kind]:
                 if item.get("plugin"):
@@ -114,6 +122,12 @@ class Plugins:
                     item["plugin"] = name
                     record = self.record(name)
                     record["assets"].setdefault(kind, []).append(item.get("id"))
+
+    def add_constants(self, spec):
+        values = spec.get("consts", {})
+        if not isinstance(values, dict):
+            raise CompileError("expected an object for engine consts")
+        self.constants.update(values)
 
     def record(self, name):
         return self.inventory.setdefault(name, {"assets": {}, "events": {}, "sceneTypes": {}})
@@ -162,8 +176,14 @@ class Plugins:
             declared = set()
             spec = engine / "engine.json"
             if spec in paths:
-                definitions = objects(read_json(spec).get("sceneTypes", []), "plugin sceneTypes")
+                info = read_json(spec)
+                definitions = objects(info.get("sceneTypes", []), "plugin sceneTypes")
                 declared = {item["key"] for item in definitions}
+                if not self.native and info.get("consts"):
+                    order = meta.get("order", 0)
+                    if type(order) not in (int, float):
+                        raise CompileError(f"plugin {name}: invalid engine load order")
+                    self.constant_layers.append((order, name.casefold(), name, info))
             missing = declared.difference(record["sceneTypes"])
             native = any(
                 p.is_relative_to(engine)

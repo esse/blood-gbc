@@ -1,0 +1,62 @@
+// GB Studio script values are 16-bit. Functions evaluate each argument once.
+pub fn expr_min(a: i16, b: i16) -> i16 { if a < b { a } else { b } }
+pub fn expr_max(a: i16, b: i16) -> i16 { if a > b { a } else { b } }
+
+@overflow(wrap)
+pub fn expr_abs(a: i16) -> i16 { if a < 0 { 0i16 - a } else { a } }
+
+@overflow(wrap)
+pub fn expr_div(a: i16, b: i16) -> i16 {
+    if b == 0 { return 0 }
+    (a.to_i32() / b.to_i32()).to_i16()
+}
+
+@overflow(wrap)
+pub fn expr_mod(a: i16, b: i16) -> i16 {
+    if b == 0 { return 0 }
+    (a.to_i32() % b.to_i32()).to_i16()
+}
+
+@overflow(wrap)
+pub fn expr_shl(a: i16, b: i16) -> i16 {
+    (a.to_u16() << (b.to_u16() & 15)).to_i16()
+}
+
+@overflow(wrap)
+pub fn expr_shr(a: i16, b: i16) -> i16 {
+    (a.to_u16() >> (b.to_u16() & 15)).to_i16()
+}
+
+@overflow(wrap)
+pub fn expr_isqrt(a: i16) -> i16 {
+    let n = a.to_u16()
+    let root = 0u16
+    let bit = 128u16
+    while bit != 0 {
+        let trial = root | bit
+        if trial * trial <= n { root = trial }
+        bit = bit >> 1
+    }
+    root.to_i16()
+}
+
+@overflow(wrap)
+pub fn expr_atan2(y: i16, x: i16) -> i16 needs { gbc.Console } {
+    let dx = expr_abs(expr_min(19, expr_max(-19, x)))
+    let dy = expr_abs(expr_min(17, expr_max(-17, y)))
+    let a = gbc.Console.lookup((dx * 18 + dy).to_u16(), ANGLE_TABLE).to_i16()
+    if x >= 0 {
+        if y <= 0 { return 64 - a }
+        return 64 + a
+    }
+    if y >= 0 { return 192 - a }
+    (192 + a) & 255
+}
+
+@overflow(wrap)
+pub fn expr_rnd(limit: i16) -> i16 needs { gbc.Console } {
+    if limit == 0 { return 0 }
+    (gbc.Console.random_word() % limit.to_u16()).to_i16()
+}
+
+pub fn expr_clamp(a: i16) -> i16 { expr_min(255, expr_max(0, a)) }

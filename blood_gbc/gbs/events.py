@@ -7,7 +7,18 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import actors, animations, camera, fades, history, scripts, shots, states, timers
+from . import (
+    actors,
+    animations,
+    camera,
+    expressions,
+    fades,
+    history,
+    scripts,
+    shots,
+    states,
+    timers,
+)
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -177,8 +188,15 @@ class Events:
         return name, length
 
     def constant(self, key):
-        item = self.project.asset("constant", key)
-        value = number(item.get("value"), "constant", 65535, -32768)
+        if isinstance(key, str) and key.startswith("engine::"):
+            constants = self.project.plugins.constants
+            name = key.removeprefix("engine::")
+            if name not in constants:
+                raise Unsupported(f"unknown engine constant {name!r}")
+            raw = constants[name]
+        else:
+            raw = self.project.asset("constant", key).get("value")
+        value = number(raw, "constant", 65535, -32768)
         return value if value < 32768 else value - 65536
 
     def variable(self, key, depth=0):
@@ -210,6 +228,8 @@ class Events:
             kind = value.get("type")
             if kind == "variable":
                 return self.variable(value, depth)
+            if kind == "expression":
+                return self.expr(expressions.parse(value.get("value")), depth + 1)
             if kind == "direction":
                 name = value.get("value")
                 if name not in actors.DIRECTIONS:
@@ -229,26 +249,38 @@ class Events:
                 kind = kind.lower()
             if kind in ("true", "false"):
                 return "1i16" if kind == "true" else "0i16"
-            if kind in COMPARE or kind in ARITHMETIC or kind in ("and", "or"):
+            if kind in COMPARE or kind in ARITHMETIC or kind in ("and", "or", *expressions.PAIRS):
                 a = self.expr(value.get("valueA"), depth + 1)
                 b = self.expr(value.get("valueB"), depth + 1)
                 if kind in ARITHMETIC:
                     return f"({a} {ARITHMETIC[kind]} {b})"
+                if kind in expressions.PAIRS:
+                    self.project.script_math = True
+                    return f"game.expr_{kind}({a}, {b})"
                 if kind in COMPARE:
                     test = f"{a} {COMPARE[kind]} {b}"
                 else:
                     op = "&&" if kind == "and" else "||"
                     test = f"{a} != 0 {op} {b} != 0"
                 return f"(if {test} {{ 1i16 }} else {{ 0i16 }})"
-            if kind == "not":
-                a = self.expr(value.get("value") or value.get("valueA"), depth + 1)
-                return f"(if {a} == 0 {{ 1i16 }} else {{ 0i16 }})"
+            if kind in expressions.UNARY:
+                a = self.expr(value.get("value", value.get("valueA")), depth + 1)
+                if kind == "not":
+                    return f"(if {a} == 0 {{ 1i16 }} else {{ 0i16 }})"
+                if kind == "neg":
+                    return f"(0i16 - {a})"
+                if kind == "bNOT":
+                    return f"({a} ^ -1i16)"
+                self.project.script_math = True
+                return f"game.expr_{kind}({a})"
             raise Unsupported(f"script expression {kind!r}")
         return f"{number(value, 'event value', 32767, -32768)}i16"
 
     def condition(self, command, args):
         if command == "EVENT_IF":
             return f"{self.expr(args.get('condition'))} != 0"
+        if command == "EVENT_IF_EXPRESSION":
+            return f"{self.expr(expressions.parse(args.get('expression', '0')))} != 0"
         if command == "EVENT_IF_INPUT":
             return f"gbc.Console.buttons() & ({buttons(args)}) != 0"
         if command == "EVENT_IF_VALUE_IN_ARRAY":
@@ -258,6 +290,8 @@ class Events:
             return "true"
         if command == "EVENT_IF_DEVICE_SGB":
             return "false"  # This is a CGB-only cartridge.
+        if command == "EVENT_IF_DEVICE_GBA":
+            return "gbc.Console.on_gba() != 0"
         if command == "EVENT_IF_CURRENT_SCENE_IS":
             return f"g.scene == {self.project.scene_index(args.get('sceneId'))}"
         if command == "EVENT_IF_FLAGS_COMPARE":
@@ -612,6 +646,30 @@ class Events:
         if cmd == "EVENT_RESET_VARIABLES":
             self.project.reset_variables = True
             return ["game.reset_variables(mut g)"]
+        if cmd == "EVENT_VARIABLE_MATH_EVALUATE":
+            target = self.variable(args.get("variable"))
+            return [f"{target} = {self.expr(expressions.parse(args.get('expression', '0')))}"]
+        if cmd == "EVENT_DATA_TABLE":
+            return expressions.data_table(self, args)
+        if cmd == "EVENT_RATE_LIMIT":
+            return expressions.rate_limit(self, args, children, depth)
+        if cmd == "EVENT_RNG_SEED":
+            return [
+                "gbc.Console.seed(gbc.Console.frames() ^ (gbc.Console.divider().to_u16() << 8))"
+            ]
+        if cmd == "EVENT_ARRAY_SHUFFLE":
+            name, length = self.array(args.get("array"))
+            if length < 2:
+                return []
+            index = f"shuffle_{self.count}"
+            return [
+                f"for {index} in 1..{length} {{",
+                f"    let j = (gbc.Console.random_word() % ({index}.to_u16() + 1)).to_u64()",
+                f"    let old = {name}[{index}]",
+                f"    {name}[{index}] = {name}[j]",
+                f"    {name}[j] = old",
+                "}",
+            ]
         if cmd == "EVENT_ARRAY_SET":
             name, length = self.array(args.get("array"))
             values = args.get("values", [])
@@ -701,19 +759,28 @@ class Events:
         if cmd == "EVENT_VARIABLE_MATH":
             lhs = self.variable(args.get("vectorX"))
             other, op = args.get("other"), args.get("operation", "set")
-            if args.get("clamp") or other == "rnd":
-                raise Unsupported("clamped or random variable math")
+            lines = []
             if other == "var":
                 rhs = self.variable(args.get("vectorY"))
             elif other in ("true", "false"):
                 rhs = self.expr(other == "true")
+            elif other == "rnd" or "range" in args:
+                rhs = expressions.random_value(self, args)
             else:
                 rhs = self.expr(args.get("value", 0))
             if op == "set":
                 return [f"{lhs} = {rhs}"]
             if op not in UPDATES:
                 raise Unsupported(f"unknown operator {op!r}")
-            return update(lhs, UPDATES[op], rhs)
+            if op in ("div", "mod"):
+                # The zero check and the operation must share a single random draw.
+                lines.append(f"let divisor_{self.count} = {rhs}")
+                rhs = f"divisor_{self.count}"
+            lines.extend(update(lhs, UPDATES[op], rhs))
+            if args.get("clamp"):
+                self.project.script_math = True
+                lines.append(f"{lhs} = game.expr_clamp({lhs})")
+            return lines
         if cmd in (
             "EVENT_SET_TRUE",
             "EVENT_SET_FALSE",

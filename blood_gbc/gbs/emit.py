@@ -5,7 +5,19 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import actors, animations, boxes, camera, engines, fades, history, shots, states, timers
+from . import (
+    actors,
+    animations,
+    boxes,
+    camera,
+    engines,
+    expressions,
+    fades,
+    history,
+    shots,
+    states,
+    timers,
+)
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -110,6 +122,8 @@ def main_module(project):
         fields.append((array["field"], f"[i16; {length}]", f"[0; {length}]"))
     music = ""
     handlers = history.helpers(project, project.modes.intersection(engines.CONTROLLERS))
+    if project.script_math:
+        handlers += "\n\n" + expressions.helpers()
     if project.reset_variables:
         # Keep script arguments and entity-local variables alive.
         resets = [f"g.vars[{i}] = 0" for key, i in project.variables.items() if ":" not in key]

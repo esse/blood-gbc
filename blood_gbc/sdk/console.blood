@@ -20,6 +20,14 @@ pub extern service Console {
     /// Switch the CGB CPU to double speed once, with the LCD off.
     fn double_speed() = "gbc_double_speed"
     fn buttons() -> u8 = "gbc_buttons"
+    /// Presented frame count, modulo 65536. The divider advances during a frame.
+    fn frames() -> u16 = "gbc_frames"
+    fn divider() -> u8 = "gbc_divider"
+    /// Nonzero when booted in Color mode on Game Boy Advance.
+    fn on_gba() -> u8 = "gbc_on_gba"
+    /// Reproducible game randomness. A zero seed selects the default seed of one.
+    fn seed(value: u16) = "gbc_seed"
+    fn random_word() -> u16 = "gbc_random_word"
     fn scroll(x: u8, y: u8) = "gbc_scroll"
     /// Place splits at multiples of eight pixels. Zero omits a split.
     fn parallax(first_y: u8, top_x: u8, second_y: u8, middle_x: u8, top_y: u8) = "gbc_parallax"

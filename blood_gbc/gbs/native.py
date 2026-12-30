@@ -132,6 +132,7 @@ def prepare(project, engine: Path | None):
     states = {}
     extras = set()
     for spec in (metadata, *specs):
+        project.plugins.add_constants(spec)
         for state in objects(spec.get("sceneTypes", []), "engine sceneTypes"):
             key = identifier(state.get("key"), "scene type")
             states[key] = state

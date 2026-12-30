@@ -33,6 +33,10 @@ loop {
 
 Keep the hot loop small. The CPU starts at normal speed. Call `double_speed()` with the screen off to switch once using the CGB [KEY1 register](https://gbdev.io/pandocs/CGB_Registers.html). This increases the CPU budget per display frame. An update that takes longer than one refresh can still drop a frame. Tile, map and palette writes take effect when the display controller permits access. They are **not** queued for `present()`. Use `screen_off()` before a large redraw and `present()` afterwards to avoid showing partial work.
 
+`frames()` counts presentations modulo 65,536. `divider()` reads the hardware divider and `on_gba()` reports the Advance boot flag on Color cartridges.
+
+`seed(value)` sets the state for `random_word()`, a 16-bit xorshift generator for gameplay. The default seed is 1 and zero selects that default. The sequence repeats after 65,535 draws. Reuse a seed to replay a game. For a varying seed after the title screen, combine `frames()` with `divider()`.
+
 ## Background and sprites
 
 The screen is 160×144 pixels, or 20×18 visible 8×8 tiles, over a 32×32 tile map. The origin is at the top left. The following methods use unsigned bytes except for RGB555 colors (`u16`) and data slices (`[u8]`).

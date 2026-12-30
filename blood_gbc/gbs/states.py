@@ -27,6 +27,25 @@ COMMANDS = {
 }
 
 
+def constants():
+    """IDs in the stock engine's consts table, shared with script expressions."""
+    result = {}
+    for mode, names in STATES.items():
+        phase = 0
+        for i, name in enumerate(names):
+            prefix = f"{mode}_{name.upper()}"
+            result[prefix + "_STATE"] = i
+            result[prefix + "_INIT"] = phase
+            result[prefix + "_END"] = phase + 1
+            phase += 2
+            if name == "blank":
+                result[mode + "_DASH_READY"] = phase
+                phase += 1
+    for i, name in enumerate(("NONE", "LEFT", "RIGHT", "BOTH")):
+        result["PLATFORM_CAMERA_LOCK_SCREEN_" + name] = i
+    return result
+
+
 def activate(project, mode):
     project.state_modes.add(mode)
     project.run_animation = True

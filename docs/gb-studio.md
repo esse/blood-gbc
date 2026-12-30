@@ -1,6 +1,6 @@
 # Import a GB Studio project
 
-`blood-gbc` reads a saved GB Studio project, generates a standalone Blood game and compiles it with the same backend as a hand-written game. The original project stays untouched. Imported events become Blood functions. The build does not invoke GB Studio, GBVM, plugin scripts or project build commands.
+`blood-gbc` reads a saved GB Studio project, generates a standalone Blood game and compiles it with the same backend as a hand-written game. The original project stays untouched. Imported events become Blood functions. The default import reads project data without running JavaScript or native code. Use [`--javascript`](plugins.md) and [`--native`](native.md) explicitly for projects that need them.
 
 <img src="kite-harbor.png" width="320" height="288" alt="The player and the keeper in Kite Harbor."> <img src="kite-harbor-dialogue.png" width="320" height="288" alt="The keeper gives the player a ticket and points east along the pier.">
 
@@ -70,7 +70,17 @@ Choose a fresh output directory. Review warnings and `import.json` before using 
 | Dialogue | Text pages wrap to 18 columns and three rows. Use **A**, **B** or any key as configured. Numeric placeholders such as `$00$` and `$L0$` display signed decimal values. **Up/Down** move a menu cursor, **A** chooses and **B** cancels when enabled. |
 | Choices | `EVENT_CHOICE` returns 1 for the first option and 0 for the second. `EVENT_MENU` accepts 2–8 plain text options. It returns a one-based index, or 0 on cancellation. |
 | State | Scalars and array elements share a budget of 512 signed 16-bit words, including owner-local variables. Values survive scene transitions in WRAM. Scripts can use named integer constants, set, increment, decrement, flag operations, basic arithmetic, comparisons, conditions, switches, input waits and input tests. |
-| Arrays | Set a whole array, read or write an indexed element, get its length, iterate over its values or test membership. A whole-array assignment zeroes omitted elements. Indexes start at zero. An invalid constant index fails the import. An invalid computed index stops the cartridge with bounds trap `03`. |
+| Arrays | Set a whole array, read or write an indexed element, get its length, iterate, shuffle, or test membership. A whole-array assignment zeroes omitted elements. Indexes start at zero. An invalid constant index fails the import. An invalid computed index stops the cartridge with bounds trap `03`. |
+
+## Expressions and data
+
+[GB Studio math expressions](https://www.gbstudio.dev/docs/scripting/math-expressions/) work in Evaluate Math Expression, If Math Expression and script values such as `{"type":"expression","value":"min($0$ + 3, 99)"}`. The importer parses them into checked operations. This works without JavaScript.
+
+* Use `$0$`, `$L0$`, `$V0$` or a variable ID, with an optional subscript such as `$5$[$0$ + 1]`. Use `@id@` for an integer constant or `@engine::PLATFORM_JUMP_STATE@` for an engine constant. The stock movement constants and numeric `consts` from engine manifests are available.
+* Signed 16-bit arithmetic wraps. Comparisons and boolean operators yield 0 or 1. Shifts use the low four bits of the count and shift in zero bits. Division truncates toward zero. A zero divisor yields zero in an expression and leaves an ordinary variable update unchanged. The optional clamp on variable math limits results to 0–255.
+* Functions include `min`, `max`, `neg`, `abs`, `len`, `isqrt`, `atan2` and `rnd`. Integer square root treats the input as unsigned. Angles start at up and turn clockwise in 256 units, with the input clamped to 19 tiles horizontally and 17 vertically. For positive `n`, `rnd(n)` returns a value in 0 through `n-1`. Seed RNG mixes the presentation count and hardware divider. The [game random generator](console.md#frame-loop-and-input) has its own sequence.
+* Data Table reads a zero-based row from ROM into its destination variables. Tables hold at most 4,096 words. Missing cells read as zero and an invalid row leaves all destinations unchanged. Array Shuffle uses an in-place Fisher–Yates shuffle.
+* Rate Limit stores the next allowed frame in its variable. Use a separate variable per independent limit. Durations can be constant frame counts or seconds at 60 frames per second, up to 32,767 frames. Like GBVM, the comparison wraps at 16 bits.
 
 ## Scripts and timing
 
@@ -92,7 +102,7 @@ The [saved state](../blood_gbc/gbs/history.py) restores the scene, facing and pl
 
 ## Porting differences
 
-Native scene movement uses the [rules and limits below](scene-engines.md). Fonts, transitions, dialogue layout, animation and input timing can differ from GB Studio. The built-in ASCII font displays lowercase with uppercase glyphs. Non-ASCII dialogue characters become `?`. Parallel VM threads, arbitrary expressions, native code outside the [supported interface](native.md), raw GBVM and unsupported plugin helpers need manual porting. Check `import.json`, then play through each route. A clean strict import establishes that no importer diagnostics were emitted. It cannot certify identical behavior to another engine.
+Native scene movement uses the [rules and limits below](scene-engines.md). Fonts, transitions, dialogue layout, animation and input timing can differ from GB Studio. The built-in ASCII font displays lowercase with uppercase glyphs. Non-ASCII dialogue characters become `?`. Parallel VM threads, native code outside the [supported interface](native.md), raw GBVM and unsupported plugin helpers need manual porting. Check `import.json`, then play through each route. A clean strict import establishes that no importer diagnostics were emitted. It cannot certify identical behavior to another engine.
 
 ## Cartridge limits
 

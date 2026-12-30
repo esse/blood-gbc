@@ -45,6 +45,11 @@ ABI = {
     "gbc_double_speed": "void ()",
     "gbc_screen_off": "void ()",
     "gbc_buttons": "i8 ()",
+    "gbc_frames": "i16 ()",
+    "gbc_divider": "i8 ()",
+    "gbc_on_gba": "i8 ()",
+    "gbc_seed": "void (i16)",
+    "gbc_random_word": "i16 ()",
     "gbc_parallax": "void (i8, i8, i8, i8, i8)",
     "gbc_scroll": "void (i8, i8)",
     "gbc_bg_color": "void (i8, i16)",
@@ -120,6 +125,7 @@ class Lowering(Asm):
         self.literals = {}
         self.scenes = False
         self.double_speed = False
+        self.console_services = set()
         self.parallax = False
         self.palette_step = False
         self.music = False
@@ -369,6 +375,7 @@ class Lowering(Asm):
             self.heap = True
             generate_heap(self, operation, out, [self.value(arg) for arg in args])
         elif name in ABI:
+            self.console_services.add(name)
             self.scenes |= name in SCENE_ABI
             self.parallax |= name == "gbc_parallax"
             self.palette_step |= name == "gbc_palette_step"
@@ -400,7 +407,11 @@ class Lowering(Asm):
                 offset += value.size
             self.emit(f"call {name}")
             if out:
+                # Byte results use A. Word results return low in A, high in B.
                 self.save(out)
+                if out.size == 2:
+                    self.emit("ld a, b")
+                    self.save(out, 1)
         elif name == "__blood_rt_trap":
             # The generated recursive-enum disposal stack calls this on OOM.
             code = self.value(args[0])
@@ -609,6 +620,9 @@ def emit_program(module, functions, layout, banked) -> str:
     for data, label in asm.clips.items():
         asm.lines.extend(stream.assemble_packets(label, sound.packets(data), banked))
     runtime = Path(__file__).with_name("runtime.asm").read_text()
+    for service in ("frames", "divider", "on_gba", "seed", "random_word"):
+        if "gbc_" + service in asm.console_services:
+            runtime = f"DEF USE_{service.upper()} EQU 1\n" + runtime
     if asm.double_speed:
         runtime = "DEF DOUBLE_SPEED EQU 1\n" + runtime
     if asm.palette_step:

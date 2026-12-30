@@ -26,6 +26,12 @@ ENDC
 IF DEF(BANKED)
 wBank: ds 2
 ENDC
+IF DEF(USE_SEED) || DEF(USE_RANDOM_WORD)
+wRandom: ds 2
+ENDC
+IF DEF(USE_ON_GBA)
+wBootB: ds 1
+ENDC
 
 IF DEF(DYNAMIC)
 SECTION "Dynamic memory bounds", WRAM0[$c0c0]
@@ -52,6 +58,9 @@ SECTION "Cartridge", ROM0[$150]
 Start:
     di
     ld sp, $e000
+IF DEF(USE_ON_GBA)
+    push bc
+ENDC
     xor a
     ld [$ffff], a
     ldh [$ff0f], a
@@ -77,6 +86,11 @@ ENDC
     ld hl, wOAM
     ld bc, $200
     call Clear
+IF DEF(USE_ON_GBA)
+    pop bc
+    ld a, b
+    ld [wBootB], a
+ENDC
 IF DEF(NATIVE)
     call NativeBoot
 ENDC
@@ -392,6 +406,72 @@ gbc_scroll:
     ld a, [wArgs + 1]
     ld [wScrollY], a
     ret
+
+IF DEF(USE_FRAMES)
+gbc_frames:
+    ld a, [wFrames + 1]
+    ld b, a
+    ld a, [wFrames]
+    ret
+ENDC
+IF DEF(USE_DIVIDER)
+gbc_divider:
+    ldh a, [$ff04]
+    ret
+ENDC
+IF DEF(USE_ON_GBA)
+gbc_on_gba:
+    ; Color boot leaves B = 0 on CGB and B = 1 on AGB.
+    ld a, [wBootB]
+    cp 1
+    ret z
+    xor a
+    ret
+ENDC
+IF DEF(USE_SEED)
+gbc_seed:
+    ld a, [wArgs]
+    ld [wRandom], a
+    ld a, [wArgs + 1]
+    ld [wRandom + 1], a
+    ret
+ENDC
+IF DEF(USE_RANDOM_WORD)
+gbc_random_word:
+    ; xorshift16 (7, 9, 8). WRAM starts clear, so map zero to one.
+    ld hl, wRandom
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    or h
+    jr nz, .ready
+    inc l
+.ready:
+    ; x ^= x << 7
+    ld a, h
+    rra
+    ld a, l
+    rra
+    xor h
+    ld h, a
+    ld a, l
+    and 1
+    rrca
+    xor l
+    ld l, a
+    ; x ^= x >> 9
+    ld a, h
+    srl a
+    xor l
+    ld [wRandom], a
+    ld l, a
+    ; x ^= x << 8
+    xor h
+    ld [wRandom + 1], a
+    ld b, a
+    ld a, l
+    ret
+ENDC
 
 gbc_buttons:
     ld a, $20

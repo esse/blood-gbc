@@ -238,6 +238,11 @@ SIMPLE = {
     "variableSetToFalse": ("SET_FALSE", "variable"),
     "variablesReset": ("RESET_VARIABLES", ""),
     "arraySetToScriptValues": ("ARRAY_SET", "array values"),
+    "arrayShuffle": ("ARRAY_SHUFFLE", "array"),
+    "variableEvaluateExpression": ("VARIABLE_MATH_EVALUATE", "variable expression"),
+    "variableDataTableLookup": ("DATA_TABLE", "indexVariable data"),
+    "seedRng": ("RNG_SEED", ""),
+    "variableSetToRandom": ("VARIABLE_MATH", "vectorX minValue range"),
     "variableSetToValue": ("SET_VALUE", "variable value"),
     "variableSetToScriptValue": ("SET_VALUE", "variable value"),
     "actorActivate": ("ACTOR_ACTIVATE", "actorId"),
@@ -457,11 +462,22 @@ class Expansion:
                 raise PluginError("unsupported forward plugin jump")
             else:
                 self.events.append(Jump(label))
-        elif name == "variablesScriptValueOperation":
+        elif name in (
+            "variablesScriptValueOperation",
+            "variablesOperation",
+            "variableValueOperation",
+            "variableRandomOperation",
+        ):
             op = arg(1)
             if op not in (".ADD", ".SUB", ".MUL", ".DIV", ".MOD"):
                 raise PluginError("unsupported variable operation")
-            self.emit("VARIABLE_MATH", vectorX=arg(0), value=arg(2), operation=op[1:].lower())
+            if name == "variableRandomOperation":
+                values = {"other": "rnd", "minValue": arg(2), "range": arg(3), "clamp": arg(4)}
+            elif name == "variablesOperation":
+                values = {"other": "var", "vectorY": arg(2), "clamp": arg(3)}
+            else:
+                values = {"value": arg(2), "clamp": arg(3)}
+            self.emit("VARIABLE_MATH", vectorX=arg(0), operation=op[1:].lower(), **values)
         elif name == "variableAdd":
             self.emit("VARIABLE_MATH", vectorX=arg(0), value=arg(1), operation="add")
         elif name in ("variableAddFlags", "variableClearFlags"):
@@ -474,7 +490,7 @@ class Expansion:
                 **{f"flag{i + 1}": bool(flags & (1 << i)) for i in range(16)},
             )
         elif name == "variableCopy":
-            self.emit("SET_VALUE", variable=arg(0), value={"type": "variable", "value": arg(1)})
+            self.emit("VARIABLE_MATH", vectorX=arg(0), other="var", vectorY=arg(1))
         elif name in ("actorSetActive", "actorSetById"):
             self.actor = arg(0)
         elif name in ("actorHide", "actorShow"):
@@ -557,12 +573,26 @@ class Expansion:
             self.emit("IF_COLOR_SUPPORTED", paths(0))
         elif name == "ifDeviceSGB":
             self.emit("IF_DEVICE_SGB", paths(0))
+        elif name == "ifDeviceGBA":
+            self.emit("IF_DEVICE_GBA", paths(0))
         elif name == "ifCurrentSceneIs":
             self.emit("IF_CURRENT_SCENE_IS", paths(1), sceneId=arg(0))
         elif name == "ifValueInArray":
             self.emit("IF_VALUE_IN_ARRAY", paths(2), value=arg(0), array=arg(1))
         elif name == "ifScriptValue":
             self.emit("IF", paths(1), condition=arg(0))
+        elif name == "ifExpression":
+            self.emit("IF_EXPRESSION", paths(1), expression=arg(0))
+        elif name == "rateLimitConstValue":
+            units = arg(1, "time")
+            key = "frames" if units == "frames" else "time"
+            self.emit(
+                "RATE_LIMIT",
+                {"true": self.path(arg(3, []))},
+                units=units,
+                variable=arg(2),
+                **{key: arg(0)},
+            )
         elif name == "ifInput":
             self.emit("IF_INPUT", paths(1), input=arg(0))
         elif name in ("ifVariableTrue", "ifVariableFalse"):
