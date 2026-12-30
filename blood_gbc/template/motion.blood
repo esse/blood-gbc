@@ -200,6 +200,7 @@ fn motion(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     let px = g.fx
     let py = g.fy
     if DASHES { g.dash_mask = 255; g.dashing = false }
+    // CAPTURE_STATE
     // MODE_STEP
     if g.next { return }
     g.moving = g.fx != px || g.fy != py
@@ -209,6 +210,7 @@ fn motion(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
     if g.engine != SHMUP {
         move_camera(mut g, aim(g.fx, g.bound_left, g.bound_right), aim(g.fy, g.bound_top, g.bound_bottom), false)
     }
+    // DISPATCH_STATE
     if DASHES && g.dashing { return }
     if g.engine == POINTNCLICK {
         if pressed & gbc.A != 0 { interact(mut g, g.x, g.y) }

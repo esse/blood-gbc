@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import actors, animations, scripts, shots
+from . import actors, animations, scripts, shots, states
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -361,8 +361,8 @@ class Events:
                 return index
         raise Unsupported(f"actor {key!r} is not in this scene")
 
-    def handler(self, children, depth):
-        body = self.block(children.get("true", []), depth + 1)
+    def handler(self, children, depth, key="true"):
+        body = self.block(children.get(key, []), depth + 1)
         name = self.add_function(body, public=True)
         return f"game.room{self.project.scene_index(self.scene['id'])}.{name}"
 
@@ -371,6 +371,16 @@ class Events:
         mode = self.scene["mode"]
         read = cmd == "EVENT_ENGINE_FIELD_STORE"
         value = args.get("value")
+        if mode in states.STATES and read:
+            name = "plat" if mode == "PLATFORM" else "adv"
+            if key in (name + "_state", name + "_next_state"):
+                states.activate(self.project, mode)
+                value_expr = "g.motion_state"
+                if key.endswith("_next_state"):
+                    value_expr = (
+                        "if g.wanted_state == 255 { g.motion_state } else { g.wanted_state }"
+                    )
+                return [f"{self.variable(value)} = ({value_expr}).to_i16()"]
         if mode == "SHMUP" and key == "shooter_scroll_speed":
             if read:
                 return [f"{self.variable(value)} = g.scroll_speed.to_i16()"]
@@ -433,6 +443,23 @@ class Events:
             return self.menu(cmd, args)
         if cmd == "EVENT_AWAIT_INPUT":
             return [f"game.await_input({buttons(args)})"]
+        if cmd in states.COMMANDS:
+            return states.command(self, cmd, args, children, depth)
+        if cmd == "EVENT_PLAYER_BOUNCE":
+            if self.scene["mode"] != "PLATFORM":
+                return []
+            amounts = {"low": 32, "medium": 64, "high": 96}
+            name = args.get("height", "medium")
+            if name not in amounts:
+                raise Unsupported(f"unknown bounce height {name!r}")
+            return [
+                f"g.vy = -{amounts[name]}",
+                "g.grounded = false",
+                "g.climbing = false",
+                "g.jump_hold = 0",
+                "g.buffer = 0",
+                "g.coyote = 0",
+            ]
         if cmd == "EVENT_LAUNCH_PROJECTILE":
             return shots.launch(self, args)
         if cmd == "EVENT_SOUND_PLAY_EFFECT":

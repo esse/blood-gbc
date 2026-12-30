@@ -205,6 +205,8 @@ class Project:
     script_words: int = 0
     animation_slots: int = 0
     run_animation: bool = False
+    state_modes: set[str] = field(default_factory=set)
+    state_callbacks: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     contacts: bool = False
     shots: bool = False
     modes: set[str] = field(default_factory=set)

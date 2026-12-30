@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .. import CompileError
 from ..driver import PACKAGE
+from . import states
 from .project import MODES, number
 
 CONTROLLERS = {
@@ -180,6 +181,21 @@ def constants(project):
         value = number(get(key, default), key, 32768)
         define(name, max(int(value != 0), (value + 128) >> 8), "i16")
 
+    if "ADVENTURE" in project.state_modes:
+        fixed("ADV_RECOIL_X", "adv_knockback_vel_x", 6144)
+        fixed("ADV_RECOIL_Y", "adv_knockback_vel_y", 6144)
+        define(
+            "ADV_RECOIL_TIME",
+            number(get("adv_knockback_frames", 10), "adv_knockback_frames", 60, 1),
+        )
+    if "PLATFORM" in project.state_modes:
+        fixed("PLAT_RECOIL_X", "plat_knockback_vel_x", 8192)
+        fixed("PLAT_RECOIL_Y", "plat_knockback_vel_y", 16384)
+        fixed("BLANK_GRAVITY", "plat_blank_grav", 0)
+        define(
+            "PLAT_RECOIL_TIME",
+            number(get("plat_knockback_frames", 30), "plat_knockback_frames", 60, 1),
+        )
     if "ADVENTURE" in project.modes:
         for entry in (
             ("ADV_SPEED", "adv_walk_vel", 4096),
@@ -303,9 +319,22 @@ def controller_module(project):
         dashes = dash_modes(project)
         if dashes:
             parts.append((templates / "dash.blood").read_text().rstrip())
+        before, dispatch = "", ""
+        if project.state_modes:
+            cooling = "g.dash_delay != 0" if dashes else "false"
+            before = f"let before = g.motion_state\n    let cooling = {cooling}"
+            dispatch = "state_changes(mut g, before, cooling)\n    if g.next { return }"
+            parts.append(states.callbacks(project, dashes))
+        push = (templates / "push.blood").read_text().strip() if pushes(project) else ""
+        if "ADVENTURE" in project.state_modes:
+            push = push.replace("if keys & 15", "if g.motion_state == 255 && keys & 15")
         for mode, name in CONTROLLERS.items():
             if mode in project.modes:
-                calls.append(f"if g.engine == {mode} {{ {name}(mut g, keys, pressed) }}")
+                entry = name
+                if mode in project.state_modes:
+                    parts.append(states.controller(mode, dashes, pushes(project)))
+                    entry = f"control_{name}"
+                calls.append(f"if g.engine == {mode} {{ {entry}(mut g, keys, pressed) }}")
                 source = (templates / (name + ".blood")).read_text().rstrip()
                 if project.travel and mode in ("SHMUP", "POINTNCLICK"):
                     source = source.replace(
@@ -355,11 +384,10 @@ def controller_module(project):
             .replace(
                 "// RESET_PUSH", "g.pushing = false; g.push_timer = 0" if pushes(project) else ""
             )
-            .replace(
-                "// ADVENTURE_PUSH",
-                (templates / "push.blood").read_text().strip() if pushes(project) else "",
-            )
+            .replace("// ADVENTURE_PUSH", push)
             .replace("// WALL_CONTACT", "g.hit_wall = true" if wall_group(project) else "")
+            .replace("// CAPTURE_STATE", before)
+            .replace("// DISPATCH_STATE", dispatch)
             .replace("// MODE_STEP", "\n    ".join(calls))
             .rstrip()
         )

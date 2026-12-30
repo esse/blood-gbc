@@ -234,6 +234,7 @@ pub fn main() {
                 gbc.Console.screen_off()
                 gbc.Console.window(0, 0, b"")
                 setup(mut g)
+                // RESET_STATES
                 place(mut g)
                 start(mut g)
                 previous = gbc.Console.buttons()

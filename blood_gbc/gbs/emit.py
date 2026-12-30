@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import actors, animations, camera, engines, shots
+from . import actors, animations, camera, engines, shots, states
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -88,6 +88,7 @@ def main_module(project):
         ("vars", f"[i16; {variables}]", f"[0; {variables}]"),
     ]
     fields.extend(engines.fields(project))
+    fields.extend(states.fields(project))
     fields.extend(animations.fields(project))
     fields.extend(actors.fields(project, count))
     fields.extend((f"bound_{edge}", "u8", 0) for edge in camera.EDGES)
@@ -158,6 +159,7 @@ def main_module(project):
         .replace("// WORLD_INITIALIZER", initial)
         .replace("// MUSIC_UPDATE", music)
         .replace("// RESET_INPUT", reset_input)
+        .replace("// RESET_STATES", states.reset(project))
         .replace("// RESET_SHOTS", "for i in 0..4 { g.shots[i].kind = 0 }" if project.shots else "")
         .replace("// INPUT_SCRIPTS", inputs)
         .replace("// SCENE_UPDATE", "if !g.next { scene_update(mut g) }" if project.updates else "")

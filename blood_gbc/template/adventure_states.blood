@@ -1,0 +1,43 @@
+// Special movement bypasses directional input. Entering knockback reverses
+// the current movement on each axis, falling back to the facing direction.
+@overflow(wrap)
+fn control_adventure(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
+    let request = g.wanted_state
+    g.wanted_state = 255
+    if request != 255 && request != g.motion_state {
+        g.recoil = 0
+        // BEGIN_DASH
+        if request == 2 {
+            g.recoil = ADV_RECOIL_TIME
+            if g.vx > 0 || (g.vx == 0 && g.facing == 0) { g.vx = 0i16 - ADV_RECOIL_X }
+            else if g.vx < 0 || g.facing == 1 { g.vx = ADV_RECOIL_X }
+            if g.vy > 0 || (g.vy == 0 && g.facing == 3) { g.vy = 0i16 - ADV_RECOIL_Y }
+            else if g.vy < 0 || g.facing == 2 { g.vy = ADV_RECOIL_Y }
+        }
+        // REQUEST_PUSH
+    }
+    if request == 3 || (g.motion_state == 3 && request == 255) {
+        g.motion_state = 3
+        g.vx = 0
+        g.vy = 0
+        return
+    }
+    if g.recoil != 0 {
+        g.motion_state = 2
+        g.recoil -= 1
+        if move_x(mut g, g.vx) { g.vx = 0 }
+        if move_y(mut g, g.vy) { g.vy = 0 }
+        return
+    }
+    if g.motion_state == 2 { g.vx = 0; g.vy = 0 }
+    g.motion_state = 255
+    let input = if request == 4 { keys | ADV_RUN_KEY } else { keys }
+    adventure(mut g, input, pressed)
+}
+
+fn adventure_state(mut g: World) -> u8 {
+    if g.dashing { return 1 }
+    // PUSH_STATE
+    if g.running { return 4 }
+    0
+}

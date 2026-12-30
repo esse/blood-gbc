@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .. import CompileError
+from . import states
 from .engines import enabled
 from .project import number, objects
 
@@ -17,11 +18,15 @@ COMMANDS = {
 # state most recently requested by the actor's script.
 OVERRIDES = {
     "ADVENTURE": [
+        ("BLANK", "g.motion_state == 3"),
+        ("KNOCKBACK", "g.motion_state == 2"),
         ("DASH", "g.dashing"),
         ("PUSH", "g.pushing"),
         ("RUN", "g.running && walking"),
     ],
     "PLATFORM": [
+        ("BLANK", "g.motion_state == 7"),
+        ("KNOCKBACK", "g.motion_state == 6"),
         ("DASH", "g.dashing"),
         ("LADDERS", "g.climbing"),
         ("FLOAT", "g.jump_type == 4"),
@@ -105,7 +110,10 @@ class Animations:
             if action not in ("FALL", "WALL_SLIDE") and not enabled(
                 project,
                 f"FEAT_{mode}_{action}",
-                int(mode == "PLATFORM" and action in ("JUMP", "RUN", "LADDERS")),
+                int(
+                    action in ("KNOCKBACK", "BLANK")
+                    or (mode == "PLATFORM" and action in ("JUMP", "RUN", "LADDERS"))
+                ),
             ):
                 continue
             try:
@@ -113,6 +121,8 @@ class Animations:
             except CompileError as exc:
                 project.warn(f"{scene['label']}: {key}: {exc}")
                 continue
+            if action in ("BLANK", "KNOCKBACK"):
+                states.activate(project, mode)
             self.overrides.append((guard, state))
             project.run_animation |= action == "RUN"
 

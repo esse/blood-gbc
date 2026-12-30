@@ -1,0 +1,63 @@
+// Explicit state requests still respect physical constraints. For example,
+// requesting ladder movement away from a ladder cannot attach to thin air.
+@overflow(wrap)
+fn control_platform(mut g: World, keys: u8, pressed: u8) needs { gbc.Console } {
+    let request = g.wanted_state
+    g.wanted_state = 255
+    if request != 255 && request != g.motion_state {
+        g.recoil = 0
+        g.climbing = request == 4
+        g.buffer = 0
+        g.coyote = 0
+        g.drop = 0
+        g.jump_hold = 0
+        g.jump_type = 0
+        g.kick_time = 0
+        // BEGIN_DASH
+        if request == 6 {
+            g.recoil = PLAT_RECOIL_TIME
+            g.vx = if g.facing == 0 { 0i16 - PLAT_RECOIL_X } else { PLAT_RECOIL_X }
+            g.vy = 0i16 - PLAT_RECOIL_Y
+            g.grounded = false
+        } else if request == 7 {
+            g.vx = 0
+            g.vy = 0
+            g.grounded = false
+        } else if request == 2 && JUMP {
+            g.vy = 0i16 - JUMP_SPEED
+            g.jump_type = 1
+            g.jump_hold = HOLD_FRAMES
+            g.grounded = false
+        } else if request == 0 || request == 1 || request == 9 { g.vy = 0 }
+    }
+    if request == 7 || (g.motion_state == 7 && request == 255) {
+        g.motion_state = 7
+        g.vy += BLANK_GRAVITY
+        if g.vy > MAX_FALL { g.vy = MAX_FALL }
+        if move_y(mut g, g.vy) { g.vy = 0 }
+        return
+    }
+    if g.recoil != 0 {
+        g.motion_state = 6
+        g.recoil -= 1
+        g.vx = approach(g.vx, 0, AIR_DRAG, AIR_DRAG)
+        if move_x(mut g, g.vx) { g.vx = 0 }
+        fall(mut g, 0)
+        return
+    }
+    if g.motion_state == 6 { g.vx = 0 }
+    g.motion_state = 255
+    let input = if request == 8 { keys | PLAT_RUN_KEY } else { keys }
+    if request == 9 { input |= FLOAT_KEY }
+    platform(mut g, input, pressed)
+}
+
+fn platform_state(mut g: World) -> u8 {
+    if g.dashing { return 3 }
+    if g.climbing { return 4 }
+    if g.grounded { return if g.running { 8u8 } else { 1u8 } }
+    if g.jump_type == 4 { return 9 }
+    if WALL_JUMP && g.wall != 0 { return 5 }
+    if g.vy < 0 { return 2 }
+    0
+}

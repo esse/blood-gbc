@@ -143,6 +143,7 @@ SIMPLE = {
     "actorSetDirectionToScriptValue": ("ACTOR_SET_DIRECTION", "actorId direction"),
     "sceneSwitchUsingScriptValues": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
     "sceneSwitch": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
+    "playerBounce": ("PLAYER_BOUNCE", "height"),
     "inputAwait": ("AWAIT_INPUT", "input"),
     "inputScriptRemove": ("REMOVE_INPUT_SCRIPT", "input"),
     "soundPlay": ("SOUND_PLAY_EFFECT", "type priority effect"),
