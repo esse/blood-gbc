@@ -61,6 +61,7 @@ fn start_motion(mut g: World) needs { gbc.Console } {
         g.x = (g.fx >> 7).to_u8()
         g.y = (g.fy >> 7).to_u8()
     }
+    // RESTORE_VIEW
     move_camera(mut g, cx, cy, true)
     draw_motion(mut g)
 }

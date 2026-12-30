@@ -80,6 +80,12 @@ A single loop runs script calls synchronously. A long dialogue, wait, camera pan
 
 `EVENT_SET_TIMER_SCRIPT` selects slot 1–4 and a child script. Seconds convert at 60 frames per second. Intervals round to the nearest 16 frames, from 1 to 255 such intervals. All four advance on the same 16-presentation clock. If a script holds the loop, repeated expirations coalesce. A timer cannot interrupt itself. Restart resets an active countdown, and disable clears it until another script installs it. Pausing scene updates suspends controller, input and actor updates while timers and audio continue. Scene entry resets these timers, input bindings and movement callbacks.
 
+### Returning from another room
+
+To open a menu or side room, use `EVENT_SCENE_PUSH_STATE` followed by a normal scene switch. `EVENT_SCENE_POP_STATE` returns to the most recently saved room. `EVENT_SCENE_POP_ALL_STATE` returns to the oldest and discards all the saved entries. `EVENT_SCENE_RESET_STATE` clears the stack in place. The stack holds [eight entries](https://github.com/chrismaltby/gbvm/blob/90e590ab103c626e6de871b7c5700bce5d57c732/include/data_manager.h#L26). An extra push is ignored. A pop on an empty stack ends the current script without changing rooms.
+
+The [saved state](../blood_gbc/gbs/history.py) restores the scene, facing and player position, including partial tiles. Continuous controllers also preserve the viewport so a scrolling shooter resumes at the same point. A return goes through normal room setup and start scripts. Variables survive and room-local actors, projectiles, velocities and handlers reset. The stack is held in WRAM and disappears on power-off.
+
 ## Porting differences
 
 Native scene movement uses the [rules and limits below](scene-engines.md). Fonts, transitions, dialogue layout, animation and input timing can differ from GB Studio. The built-in ASCII font displays lowercase with uppercase glyphs. Non-ASCII dialogue characters become `?`. Parallel VM threads, arbitrary expressions, custom native engine code, raw GBVM and unsupported plugin helpers need manual porting. Check `import.json`, then play through each route. A clean strict import establishes that no importer diagnostics were emitted. It cannot certify identical behavior to another engine.

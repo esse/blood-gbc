@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import actors, animations, camera, scripts, shots, states, timers
+from . import actors, animations, camera, history, scripts, shots, states, timers
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -552,6 +552,8 @@ class Events:
                 *["    " + line for line in body],
                 "}",
             ]
+        if cmd in history.COMMANDS:
+            return history.command(self.project, cmd)
         if cmd == "EVENT_SWITCH_SCENE":
             index = self.project.scene_index(args.get("sceneId"))
             result = [

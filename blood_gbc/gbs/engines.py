@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .. import CompileError
 from ..driver import PACKAGE
-from . import camera, states
+from . import camera, history, states
 from .project import MODES, number
 
 CONTROLLERS = {
@@ -391,6 +391,7 @@ def controller_module(project):
             .replace("// WALL_CONTACT", "g.hit_wall = true" if wall_group(project) else "")
             .replace("// CAPTURE_STATE", before)
             .replace("// DISPATCH_STATE", dispatch)
+            .replace("// RESTORE_VIEW", history.MOTION if project.history else "")
             .replace("// MODE_STEP", "\n    ".join(calls))
             .rstrip()
         )
@@ -468,6 +469,8 @@ def configure(source, project):
         for i, value in enumerate(("g.grid_px", "g.grid_py", "cx", "cy")):
             debug.append(f"gbc.Console.write({8 + i * 2}, ({value}).to_u8())")
             debug.append(f"gbc.Console.write({9 + i * 2}, (({value}) >> 8).to_u8())")
+    if project.history:
+        place.append(history.GRID)
     if "LOGO" in project.modes:
         place.append("if g.engine == LOGO { g.x = 0; g.y = 0 }")
     bound = "if g.x > g.width - 2 { g.x = g.width - 2 }"

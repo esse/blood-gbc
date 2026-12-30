@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import actors, animations, camera, engines, shots, states, timers
+from . import actors, animations, camera, engines, history, shots, states, timers
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -90,6 +90,7 @@ def main_module(project):
     fields.extend(engines.fields(project))
     fields.extend(states.fields(project))
     fields.extend(timers.fields(project))
+    fields.extend(history.fields(project))
     fields.extend(camera.fields(project, project.modes.intersection(engines.CONTROLLERS)))
     fields.extend(animations.fields(project))
     fields.extend(actors.fields(project, count))
@@ -103,7 +104,7 @@ def main_module(project):
         length = array["length"]
         fields.append((array["field"], f"[i16; {length}]", f"[0; {length}]"))
     music = ""
-    handlers = ""
+    handlers = history.helpers(project, project.modes.intersection(engines.CONTROLLERS))
     reset_input = ""
     inputs = ""
     if project.input_events:
