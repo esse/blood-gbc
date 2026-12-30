@@ -72,6 +72,9 @@ ENDC
     ld hl, wOAM
     ld bc, $200
     call Clear
+IF DEF(NATIVE)
+    call NativeBoot
+ENDC
 IF DEF(DYNAMIC)
     ld a, LOW(DynamicBase)
     ld [wHeapEnd], a

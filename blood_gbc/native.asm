@@ -1,0 +1,74 @@
+; The linker places the engine at $4000, with its writable data at $c310.
+; Only the first 16 bytes of wNative belong to the bridge. All other RAM
+; survives across calls, including a C translation unit's static locals.
+NativeBoot:
+    ld hl, wNative
+    ld bc, NATIVE_RAM
+    call Clear
+IF NATIVE_COUNT
+    IF DEF(BANKED)
+        ld bc, BANK(NativeCode)
+        call SelectBank
+    ENDC
+    ld de, NativeCode + NATIVE_SRC
+    ld hl, wNative + NATIVE_DST
+    ld bc, NATIVE_COUNT
+    jp Copy
+ELSE
+    ret
+ENDC
+
+; HL = pointer, BC = word count, DE = minimum size from the image header.
+; Allow static frames, live heap and recursion storage, never the CPU stack.
+NativeCheck:
+    ld a, c
+    sub e
+    ld a, b
+    sbc d
+    jp c, BadArgument
+    ld a, l
+    sub LOW(wFramesBase)
+    ld a, h
+    sbc HIGH(wFramesBase)
+    jp c, BadArgument
+    push hl
+    add hl, bc
+    jp c, BadArgument
+    add hl, bc
+    jp c, BadArgument
+    ld a, LOW(wStack)
+    sub l
+    ld a, HIGH(wStack)
+    sbc h
+    jp c, BadArgument
+    pop hl
+    ret
+
+NativeInvoke:
+    ld a, $35
+    ld [wNativeCanary], a
+    cpl
+    ld [wNativeCanary + 1], a
+    ld [wNative + 10], sp
+    ld sp, wNativeStackEnd
+IF DEF(BANKED)
+    ld bc, BANK(NativeCode)
+    ld hl, NativeCode + NATIVE_ENTRY
+    call BankCall
+ELSE
+    call NativeCode + NATIVE_ENTRY
+ENDC
+    ld hl, wNative + 10
+    ld a, [hli]
+    ld h, [hl]
+    ld l, a
+    ld sp, hl
+    ld a, [wNativeCanary]
+    cp $35
+    jr nz, .damaged
+    ld a, [wNativeCanary + 1]
+    cp $ca
+    ret z
+.damaged:
+    ld a, $0a
+    jp Trap

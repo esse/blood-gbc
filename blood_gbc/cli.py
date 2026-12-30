@@ -17,6 +17,11 @@ def main(argv=None) -> int:
     new = sub.add_parser("new", help="create a standalone Blood package with the console SDK")
     new.add_argument("directory", type=Path)
     sub.add_parser("doctor", help="print compiler and toolchain versions")
+    native = sub.add_parser(
+        "native", help="compile native/src C and SM83 assembly into a Blood module"
+    )
+    native.add_argument("directory", type=Path, help="Blood package containing native/src")
+    native.add_argument("--check", action="store_true", help="verify the embedded native image")
     art = sub.add_parser("art", help="convert a PNG background or .tiles file to a Blood module")
     art.add_argument("source", type=Path)
     art.add_argument("--namespace", default="game.art", help="module name (default game.art)")
@@ -83,6 +88,17 @@ def main(argv=None) -> int:
                 f"Imported {len(report['scenes'])} scene(s) into {args.directory}. See import.json"
             )
             print(f"Build with blood-gbc build {args.directory} --mbc5")
+        elif args.command == "native":
+            from .native.compiler import generate
+
+            report = generate(args.directory, check=args.check)
+            for warning in report["warnings"]:
+                print(f"warning: {warning}", file=sys.stderr)
+            if not args.check:
+                print(
+                    f"{args.directory / 'engine_code.blood'}  {report['code_bytes']} ROM bytes, "
+                    f"{report['data_bytes']} data bytes"
+                )
         elif args.command == "art":
             from .art import generate
 

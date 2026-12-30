@@ -15,6 +15,7 @@ from .heap import generate as generate_heap
 from .heap import heap_call
 from .ir import Layout, callee, display_name, entry_point, load_ir, reachable
 from .music import sound, stream
+from .native import image
 from .storage import Frame, allocate, memory_sections
 
 # A packed argument buffer is shared with the leaf routines in runtime.asm.
@@ -37,6 +38,7 @@ MUSIC_ABI = {
 }
 ABI = {
     **MUSIC_ABI,
+    "gbc_native_call": "void (ptr, i32, i8, ptr, i32, ptr, i32)",
     **SCENE_ABI,
     "gbc_present": "void ()",
     "gbc_palette_step": "void (ptr, i32, i8, i8)",
@@ -122,6 +124,7 @@ class Lowering(Asm):
         self.palette_step = False
         self.music = False
         self.effects = False
+        self.native = None
         self.tracks = {}
         self.clips = {}
         self.strings = False
@@ -372,6 +375,9 @@ class Lowering(Asm):
             self.double_speed |= name == "gbc_double_speed"
             self.music |= name in MUSIC_ABI
             self.effects |= name in ("gbc_effect", "gbc_sound_play")
+            if name == "gbc_native_call":
+                self.native_call(*args)
+                return
             if name in ("gbc_music_play", "gbc_sound_play"):
                 self.play_audio(name, *args)
                 return
@@ -414,6 +420,38 @@ class Lowering(Asm):
             intrinsic(self, name, out, *map(self.value, args))
         else:
             raise CompileError(f"unavailable host function @{name}; use the gbc.Console ABI")
+
+    def native_call(self, source, length, entry, state, count, variables, size):
+        if (
+            source.value_kind != llvm.ValueKind.global_variable
+            or length.value_kind != llvm.ValueKind.constant_int
+        ):
+            raise CompileError("native_call requires a constant native image byte literal")
+        raw = literal_bytes(self.globals[source.name], image.MAX_LITERAL + 1)
+        if length.get_constant_value() > len(raw):
+            raise CompileError("native image exceeds its source literal")
+        payload = image.Image.decode(raw[: length.get_constant_value()])
+        if self.native and payload != self.native:
+            raise CompileError("only one native engine image is allowed per cartridge")
+        self.native = payload
+        self.load(self.value(entry))
+        self.emit("ld [wNative], a")
+        for pointer, words, required, offset in (
+            (state, count, payload.fields, 2),
+            (variables, size, payload.variables, 6),
+        ):
+            ptr, n = self.value(pointer), self.value(words)
+            for value in (ptr, n):
+                if not value.address:
+                    for high in range(2, value.size):
+                        self.load(value, high)
+                        self.emit("and a", "jp nz, BadArgument")
+            self.pair("hl", ptr)
+            self.pair("bc", n)
+            self.emit(f"ld de, {required}", "call NativeCheck")
+            for index, reg in enumerate("lhcb", offset):
+                self.emit(f"ld a, {reg}", f"ld [wNative + {index}], a")
+        self.emit("call NativeInvoke")
 
     def play_audio(self, name, source, length, option):
         kind = "sound" if name == "gbc_sound_play" else "music"
@@ -604,4 +642,13 @@ def emit_program(module, functions, layout, banked) -> str:
         runtime += Path(__file__).with_name("strings.asm").read_text()
     if banked:
         runtime = "DEF BANKED EQU 1\n" + runtime + Path(__file__).with_name("mbc5.asm").read_text()
-    return "\n".join([*memory_sections(frames, heap=asm.heap), runtime, *asm.lines, ""])
+    if asm.native:
+        runtime = (
+            asm.native.defines() + runtime + Path(__file__).with_name("native.asm").read_text()
+        )
+        bank = "ROMX" if banked else "ROM0"
+        asm.lines.append(f'SECTION "Native engine", {bank}[$4000]')
+        asm.label("NativeCode")
+        asm.lines.extend(data_lines(asm.native.code))
+    memory = memory_sections(frames, heap=asm.heap, native_size=asm.native.ram if asm.native else 0)
+    return "\n".join([*memory, runtime, *asm.lines, ""])

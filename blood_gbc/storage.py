@@ -222,21 +222,40 @@ def allocate(
     return frames
 
 
-def memory_sections(frames: dict[str, Frame], *, heap: bool = False) -> list[str]:
+def memory_sections(
+    frames: dict[str, Frame], *, heap: bool = False, native_size: int = 0
+) -> list[str]:
     end = max(f.base + f.size for f in frames.values())
     recursive = [f for f in frames.values() if f.group is not None]
     transfer = max(
         (max(f.result.size, sum(f.slots[arg].size for arg in f.fn.arguments)) for f in recursive),
         default=0,
     )
-    start = end + transfer
+    reserved = 0
+    native = []
+    if native_size:
+        # Keep every existing frame's alignment while moving the whole arena.
+        alignment = max(16, *(f.alignment for f in frames.values()))
+        reserved = aligned(native_size + 2 + 384, alignment)
+        native = [
+            f"wNative: ds {native_size}",
+            "wNativeCanary: ds 2",
+            f"wNativeStack: ds {reserved - native_size - 2}",
+            "wNativeStackEnd:",
+        ]
+    start = reserved + end + transfer
     if heap:
         # Keep payloads at least 16-byte aligned, including the first one.
         start = aligned(start, 16)
     if start + max((f.local_bytes for f in recursive), default=0) > STACK_FLOOR:
+        if native_size:
+            raise CompileError(
+                f"WRAM exhausted with {reserved} bytes reserved for the native engine"
+            )
         raise CompileError("WRAM exhausted by recursive call storage")
     lines = [
         f'SECTION "Static frames", WRAM0[${FRAME_BASE:x}]',
+        *native,
         f"wFramesBase: ds {end - FRAME_BASE}",
         f"wTransfer: ds {transfer}",
         f"DEF DynamicBase EQU ${start:x}",
@@ -244,5 +263,5 @@ def memory_sections(frames: dict[str, Frame], *, heap: bool = False) -> list[str
         f"wStack: ds {0xE000 - STACK_FLOOR}",
     ]
     for f in frames.values():
-        lines.append(f"DEF w{f.label} EQU ${f.base:x} ; {f.size} bytes")
+        lines.append(f"DEF w{f.label} EQU ${f.base + reserved:x} ; {f.size} bytes")
     return lines

@@ -17,10 +17,10 @@ test = ["quickjs-ng==0.18.0.2", "pytest>=8,<10", "pyboy==2.9.1", "numpy>=1.26", 
 blood-gbc = "blood_gbc.cli:main"
 
 [tool.setuptools]
-packages = ["blood_gbc", "blood_gbc.gbs", "blood_gbc.music"]
+packages = ["blood_gbc", "blood_gbc.gbs", "blood_gbc.music", "blood_gbc.native"]
 
 [tool.setuptools.package-data]
-blood_gbc = ["*.asm", "gbs/*.js", "sdk/*.blood", "template/*.blood"]
+blood_gbc = ["*.asm", "gbs/*.js", "native/*.h", "native/*.s", "native/*.c", "sdk/*.blood", "template/*.blood"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

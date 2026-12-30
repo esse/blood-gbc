@@ -3,7 +3,7 @@ VENV ?= .venv
 PY := $(VENV)/bin/python
 GBC := $(VENV)/bin/blood-gbc
 
-.PHONY: setup examples hello glow counter orbits harbor sky-relay test test-all lint art
+.PHONY: setup setup-native examples hello glow counter orbits harbor sky-relay test test-all lint art
 
 setup:
 	$(PYTHON) tools/bootstrap.py
@@ -15,6 +15,9 @@ setup:
 		$(PY) -m pip install -e ".[test]"; \
 	fi
 	$(GBC) doctor
+
+setup-native:
+	$(PYTHON) tools/bootstrap_native.py
 
 examples: hello glow counter orbits harbor sky-relay
 
@@ -51,6 +54,6 @@ lint:
 test:
 	$(PY) -m pytest -q
 
-test-all: lint
+test-all: lint setup-native
 	$(PY) tests/libretro.py
 	$(PY) -m pytest -q

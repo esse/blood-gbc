@@ -49,7 +49,7 @@ A console call packs arguments into `wArgs` in declaration order. The service ro
 | `$C100–$C1FF` | Diagnostic page, read and written via the SDK |
 | `$C200–$C2E7` | Integer, floating-point and string scratch |
 | `$C2E8–$C2F7` | Optional tracker wave RAM shadow for file effects |
-| `$C300–$DEFF` | 7,168 bytes shared by static frames, recursive argument transfer, the heap and recursive spills and locals |
+| `$C300–$DEFF` | 7,168 bytes shared by the optional [native engine](native.md), static frames, recursive argument transfer, the heap and recursive spills and locals |
 | `$DF00–$DFFF` | CPU stack, initially `SP = $E000` |
 | `$FF80` onward | DMA routine copied into high RAM at boot |
 | `$FF90–$FF9E` | Optional staged and active scanline scroll positions |
@@ -97,6 +97,7 @@ A trap restores the font and displays `TRAP nn` in hexadecimal on a red screen. 
 | `07` | Allocation failed or a length exceeds the cartridge address space |
 | `08` | CPU or recursive local stack exhausted |
 | `09` | Heap release of an invalid or already freed block |
+| `0A` | Native stack guard changed during an engine call |
 | `FE` | Other frontend trap |
 | `FF` | Reached an LLVM unreachable instruction |
 

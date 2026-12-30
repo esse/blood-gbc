@@ -34,7 +34,12 @@ def tool(name: str) -> str:
         if found:
             return str(Path(found).absolute())
         raise CompileError(f"{name.upper()} does not name an executable: {env}")
-    for directory in (ROOT / ".tools" / "blood-0.0.26", ROOT / ".tools" / "rgbds", ROOT / ".tools"):
+    for directory in (
+        ROOT / ".tools" / "blood-0.0.26",
+        ROOT / ".tools" / "rgbds",
+        ROOT / ".tools" / "sdcc/usr/bin",
+        ROOT / ".tools",
+    ):
         local = directory / name
         if local.is_file() and os.access(local, os.X_OK):
             return str(local)

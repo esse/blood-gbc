@@ -11,6 +11,9 @@ pub const START: u8 = 128
 
 /// The cartridge ABI. Coordinates start at the top left. Text uses ASCII tile IDs.
 pub extern service Console {
+    /// Invoke a trusted native engine image using mutable word slices.
+    fn native_call(code: [u8], entry: u8, mut state: [i16], mut variables: [i16]) = "gbc_native_call"
+
     /// Commit shadow OAM and scrolling at the next VBlank. First call enables the LCD.
     fn present() = "gbc_present"
     fn screen_off() = "gbc_screen_off"
