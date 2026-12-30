@@ -130,6 +130,15 @@ SIMPLE = {
     "variableSetToValue": ("SET_VALUE", "variable value"),
     "variableSetToScriptValue": ("SET_VALUE", "variable value"),
     "actorSetFrameToScriptValue": ("ACTOR_SET_FRAME", "actorId frame"),
+    "actorMoveToScriptValues": (
+        "ACTOR_MOVE_TO",
+        "actorId x y collideWith moveType units lockDirection",
+    ),
+    "actorMoveRelativeByScriptValues": (
+        "ACTOR_MOVE_RELATIVE",
+        "actorId x y collideWith moveType units lockDirection",
+    ),
+    "actorSetPositionRelativeByScriptValues": ("ACTOR_SET_POSITION_RELATIVE", "actorId x y units"),
     "actorSetPositionToScriptValues": ("ACTOR_SET_POSITION", "actorId x y units"),
     "actorSetDirectionToScriptValue": ("ACTOR_SET_DIRECTION", "actorId direction"),
     "sceneSwitchUsingScriptValues": ("SWITCH_SCENE", "sceneId x y direction fadeSpeed"),
@@ -150,6 +159,12 @@ ACTIVE_ACTOR = {
     "actorSetDirection": ("SET_DIRECTION", "direction"),
     "actorSetPosition": ("SET_POSITION", "x y units"),
     "actorSetState": ("SET_STATE", "spriteStateId loopAnim"),
+    "actorGetDirection": ("GET_DIRECTION", "direction"),
+    "actorGetPosition": ("GET_POSITION", "vectorX vectorY units"),
+    "actorPush": ("PUSH", "continue"),
+    "actorStartUpdate": ("START_UPDATE", ""),
+    "actorStopUpdate": ("STOP_UPDATE", ""),
+    "actorSetMovementSpeed": ("SET_MOVEMENT_SPEED", "speed"),
     "actorSetAnimationSpeed": ("SET_ANIMATION_SPEED", "speed"),
     "actorSetAnimate": ("SET_ANIMATE", "animate"),
     "actorSetFrame": ("SET_FRAME", "frame"),
@@ -157,8 +172,9 @@ ACTIVE_ACTOR = {
 
 
 class Expansion:
-    def __init__(self, definitions):
+    def __init__(self, definitions, context=None):
         self.definitions = definitions
+        self.context = context or {}
         self.env = {"undefined": UNDEFINED, "Math": MATH}
         self.actor = "$self$"
         self.events = []
@@ -204,6 +220,9 @@ class Expansion:
             self.emit(
                 "ACTOR_HIDE" if name == "actorHide" else "ACTOR_SHOW", actorId=arg(0, self.actor)
             )
+        elif name == "actorSetCollisions":
+            suffix = "ENABLE" if truth(arg(0)) else "DISABLE"
+            self.emit("ACTOR_COLLISIONS_" + suffix, actorId=self.actor)
         elif name in ACTIVE_ACTOR:
             command, names = ACTIVE_ACTOR[name]
             if len(args) > len(names.split()):
@@ -263,11 +282,12 @@ class Expansion:
         else:
             raise PluginError(f"unsupported binding {node.type}")
 
-    @staticmethod
-    def member(value, key):
+    def member(self, value, key):
         if value is MATH and key in ("round", "floor", "ceil", "abs", "min", "max"):
             return MathCall(key)
         if value is HELPERS and isinstance(key, str):
+            if key in ("entity", "entityType", "scene", "sceneIndex"):
+                return self.context.get(key, UNDEFINED)
             if key == "event":
                 # Subscript symbols are assigned locally by the Blood emitter.
                 return {"symbol": ""}
@@ -292,7 +312,7 @@ class Expansion:
             return self.expression(child, depth + 1)
 
         kind = node.type
-        if kind in ("identifier", "shorthand_property_identifier"):
+        if kind in ("identifier", "shorthand_property_identifier", "undefined"):
             name = text(node)
             if name in self.env:
                 return self.env[name]
@@ -442,9 +462,9 @@ class Event:
     defaults: dict
     compile: Node
 
-    def expand(self, args, branches):
+    def expand(self, args, branches, context=None):
         try:
-            run = Expansion(self.definitions)
+            run = Expansion(self.definitions, context)
             params = self.compile.child_by_field_name("parameters")
             bindings = children(params) if params else [field(self.compile, "parameter")]
             if len(bindings) > 2:

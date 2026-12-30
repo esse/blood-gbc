@@ -5,7 +5,7 @@ from __future__ import annotations
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from . import animations, engines, shots
+from . import actors, animations, engines, shots
 from .events import Events
 from .graphics import Graphics
 from .project import direction, number
@@ -53,8 +53,8 @@ def main_module(project):
     x, y = number(settings.get("startX", 9), "startX"), number(settings.get("startY", 9), "startY")
     facing = direction(settings.get("startDirection", "down"))
     speed = settings.get("startMoveSpeed", 1)
-    if "TOPDOWN" not in project.modes:
-        speed = 1  # Continuous controllers use their own fixed-point velocities.
+    if "TOPDOWN" not in project.modes or project.travel:
+        speed = 1  # The controller or scripted travel supplies fixed-point speed.
     elif speed not in (1, 2, 4, 8):
         project.warn("Player speed rounded to a whole-pixel step of 1, 2, 4 or 8")
         speed = min((1, 2, 4, 8), key=lambda s: abs(s - float(speed)))
@@ -74,14 +74,15 @@ def main_module(project):
         ("height", "u8", 18),
         ("camera_x", "u8", 0),
         ("camera_y", "u8", 0),
-        ("actor_x", f"[u8; {count}]", f"[0; {count}]"),
-        ("actor_y", f"[u8; {count}]", f"[0; {count}]"),
+        ("actor_x", f"[i16; {count}]", f"[0; {count}]"),
+        ("actor_y", f"[i16; {count}]", f"[0; {count}]"),
         ("actor_dir", f"[u8; {count}]", f"[0; {count}]"),
         ("visible", f"[bool; {count}]", f"[false; {count}]"),
         ("vars", f"[i16; {variables}]", f"[0; {variables}]"),
     ]
     fields.extend(engines.fields(project))
     fields.extend(animations.fields(project))
+    fields.extend(actors.fields(project, count))
     fields.extend(shots.fields(project, count))
     for array in project.arrays.values():
         length = array["length"]
@@ -150,12 +151,6 @@ def main_module(project):
         .replace("// SCENE_UPDATE", "if !g.next { scene_update(mut g) }" if project.updates else "")
         .replace("// SCENE_DISPATCH", dispatch(len(project.scenes)) + handlers)
     )
-
-
-def actor_position(item, axis):
-    pixels = item.get("coordinateType") == "pixels"
-    value = number(item.get(axis, 0), "actor " + axis, 2040 if pixels else 255)
-    return value // 8 if pixels else value
 
 
 def intersects(trigger, width, height, x, y, *, point=False, screen=False):
@@ -321,8 +316,8 @@ class Room:
             )
             body = [
                 "if !g.visible[i] { return first }",
-                "let ax = g.actor_x[i].to_u16() * 8",
-                "let ay = g.actor_y[i].to_u16() * 8",
+                "let ax = g.actor_x[i].to_u16()",
+                "let ay = g.actor_y[i].to_u16()",
                 "if ax + 24 <= cx || ax >= cx + 168 || ay + 16 <= cy || ay >= cy + 160 { return first }",
                 draw,
             ]
@@ -352,7 +347,10 @@ class Room:
                 item.get("spriteSheetId"), item.get("paletteId"), player=player, state_number=state
             )
             self.slots = base
-            draw = self.sprite(item, frames, f"{name}_state_{state}", player, dynamic=True)
+            walker = index in self.events.walkers
+            draw = self.sprite(
+                item, frames, f"{name}_state_{state}", player or walker, dynamic=True
+            )
             maximum = max(maximum, self.slots)
             if draw:
                 pose = (
@@ -360,6 +358,8 @@ class Room:
                     if player
                     else f"g.actor_dir[{index}]"
                 )
+                if walker:
+                    pose = f"if g.walker == {index + 1} {{ {pose} + 4 }} else {{ {pose} }}"
                 body.extend(
                     [
                         f"if state == {state} {{",
@@ -381,7 +381,13 @@ class Room:
         # Scripts, including the children of input and collision events, must
         # be expanded before selecting the reachable sprite states.
         plans = self.events.animations
-        self.bodies["setup"].extend(plans.setup())
+        setup = self.bodies["setup"]
+        setup.extend(plans.setup())
+        if self.events.movers:
+            setup.append(f"g.actor_count = {len(self.scene['actors'])}")
+            for i, obj in enumerate(self.scene["actors"]):
+                if i in self.events.movers:
+                    setup.append(f"g.speeds[{i + 1}] = {actors.speed(obj.get('moveSpeed', 1))}")
         draw = self.bodies["scene_draw"]
         draw.append("let first = 0u8")
         if self.scene["mode"] != "LOGO":
@@ -418,12 +424,11 @@ class Room:
         if self.project.modes != {"TOPDOWN"}:
             setup.append(f"g.engine = {engines.MODES.index(self.scene['mode'])}")
         setup += [f"g.width = {self.bg.width}", f"g.height = {self.bg.height}"]
+        if len(self.scene["actors"]) > 255:
+            raise CompileError("a room cannot have more than 255 actors")
+        setup.append("g.solid[0] = true")
         for i, obj in enumerate(self.scene["actors"]):
-            px, py = actor_position(obj, "x"), actor_position(obj, "y")
-            if obj.get("coordinateType") == "pixels" and (
-                obj.get("x", 0) % 8 or obj.get("y", 0) % 8
-            ):
-                self.warn(f"actor {i} snapped to the 8-pixel grid")
+            px, py = actors.initial(obj, "x"), actors.initial(obj, "y")
             if obj.get("persistent"):
                 self.warn(f"actor {i} is reset on scene entry")
             x, y, facing = f"g.actor_x[{i}]", f"g.actor_y[{i}]", f"g.actor_dir[{i}]"
@@ -434,24 +439,36 @@ class Room:
                     f"{y} = {py}",
                     f"{facing} = {direction(obj.get('direction', 'down'))}",
                     f"{visible} = true",
+                    f"g.solid[{i + 1}] = {str(not obj.get('isPinned')).lower()}",
+                    f"g.updating[{i}] = true",
                 ]
             )
             self.bodies["start"] += self.events.script(obj, "startScript")
             update = self.events.script(obj, "updateScript")
             if update:
-                self.bodies["scene_update"].extend([f"if {visible} {{", *indent(update), "}"])
+                self.bodies["scene_update"].extend(
+                    [f"if {visible} && g.updating[{i}] {{", *indent(update), "}"]
+                )
             if obj.get("isPinned"):
                 if obj.get("script") or obj.get("collisionGroup"):
                     self.warn(f"pinned actor {i} has no collision or talk target")
                 continue
             if self.collisions.actor(obj, i):
                 continue
-            overlap = f"{visible} && y == {y} && x + 1 >= {x} && x <= {x} + 1"
-            self.bodies["occupied"].append(f"if {overlap} {{ return true }}")
+            overlap = (
+                f"{visible} && (y.to_i16() << 3) + 8 > {y} && (y.to_i16() << 3) < {y} + 8"
+                f" && (x.to_i16() << 3) + 16 > {x} && (x.to_i16() << 3) < {x} + 16"
+            )
+            self.bodies["occupied"].append(
+                f"if g.solid[0] && g.solid[{i + 1}] && {overlap} {{ return true }}"
+            )
             talk = self.events.script(obj)
             if talk:
                 if self.scene["mode"] == "POINTNCLICK":
-                    overlap = f"{visible} && (y == {y} || y + 1 == {y}) && x >= {x} && x <= {x} + 1"
+                    overlap = (
+                        f"{visible} && (y.to_i16() << 3) >= {y} - 8 && (y.to_i16() << 3) < {y} + 8"
+                        f" && (x.to_i16() << 3) >= {x} && (x.to_i16() << 3) < {x} + 16"
+                    )
                     self.hover.append(f"if {overlap} {{ return true }}")
                 self.bodies["interact"].extend(
                     [f"if {overlap} {{", *indent(talk), "    return", "}"]

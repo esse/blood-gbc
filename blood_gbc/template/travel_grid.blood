@@ -1,0 +1,18 @@
+g.offset_x = x.to_u8() & 7
+    g.offset_y = y.to_u8() & 7
+    let left = camera(g.x, g.width, 20)
+    let top = camera(g.y, g.height, 18)
+    if teleport {
+        gbc.Console.screen_off()
+        paint(g.scene, left, top, 20, 18)
+    } else {
+        if left > g.camera_x { paint(g.scene, left + 19, top, 1, 18) }
+        if left < g.camera_x { paint(g.scene, left, top, 1, 18) }
+        if top > g.camera_y { paint(g.scene, left, top + 17, 20, 1) }
+        if top < g.camera_y { paint(g.scene, left, top, 20, 1) }
+    }
+    g.camera_x = left
+    g.camera_y = top
+    let cx = left.to_u16() << 3
+    let cy = top.to_u16() << 3
+    show(mut g, cx, cy, (x.to_u16() - cx).to_u8(), (y.to_u16() - cy).to_u8() - 8, !teleport)

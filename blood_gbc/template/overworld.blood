@@ -3,6 +3,27 @@ namespace game
 
 // WORLD_DECLARATION
 
+// GBVM encodes down, right, up, left. Metasprites use right, left, up, down.
+pub fn script_direction(pose: u8) -> i16 {
+    if pose == 0 { return 1 }
+    if pose == 1 { return 3 }
+    if pose == 2 { return 2 }
+    0
+}
+
+pub fn native_direction(value: i16) -> u8 {
+    if value == 1 { return 0 }
+    if value == 3 { return 1 }
+    if value == 2 { return 2 }
+    3
+}
+
+pub fn tile(value: i16) -> u8 {
+    if value < 0 { return 0 }
+    if value > 255 { return 255 }
+    value.to_u8()
+}
+
 pub fn pause(mut g: World, frames: u16) needs { gbc.Console } {
     for i in 0..frames.to_u64() { idle(mut g) }
 }
@@ -118,8 +139,8 @@ pub fn idle(mut g: World) needs { gbc.Console } {
     // MODE_IDLE
     let cx = g.camera_x.to_u16() * 8
     let cy = g.camera_y.to_u16() * 8
-    let x = (g.x - g.camera_x) * 8
-    let y = (g.y - g.camera_y) * 8 - 8
+    let x = (g.x - g.camera_x) * 8 + g.offset_x
+    let y = (g.y - g.camera_y) * 8 - 8 + g.offset_y
     show(mut g, cx, cy, x, y, false)
 }
 
@@ -128,6 +149,8 @@ pub fn idle(mut g: World) needs { gbc.Console } {
 pub fn place(mut g: World) needs { gbc.Console } {
     // MODE_BOUND
     if g.y >= g.height { g.y = g.height - 1 }
+    g.offset_x = 0
+    g.offset_y = 0
     // MODE_PLACE
     g.camera_x = camera(g.x, g.width, 20)
     g.camera_y = camera(g.y, g.height, 18)
@@ -153,14 +176,12 @@ fn walk(mut g: World, x: u8, y: u8) needs { gbc.Console } {
     if left < g.camera_x { paint(g.scene, left, top, 1, 18) }
     if top > g.camera_y { paint(g.scene, left, top + 17, 20, 1) }
     if top < g.camera_y { paint(g.scene, left, top, 20, 1) }
-    let phase = 0u8
-    while phase < 8 {
-        phase += STEP
+    // STEP_SPEED
         let cx = between(g.camera_x, left, phase)
         let cy = between(g.camera_y, top, phase)
         let px = (between(g.x, x, phase) - cx).to_u8()
         let py = (between(g.y, y, phase) - cy).to_u8() - 8
-        show(mut g, cx, cy, px, py, true)
+        show(mut g, cx, cy, px + g.offset_x, py + g.offset_y, true)
     }
     let old_x = g.x
     let old_y = g.y

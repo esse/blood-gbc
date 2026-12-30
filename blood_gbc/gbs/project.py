@@ -147,6 +147,7 @@ class Project:
     inputs: list[tuple[list[int], str]] = field(default_factory=list)
     input_events: bool = False
     updates: bool = False
+    travel: bool = False
     animation_slots: int = 0
     run_animation: bool = False
     contacts: bool = False

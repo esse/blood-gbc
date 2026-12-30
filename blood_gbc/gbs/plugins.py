@@ -35,7 +35,7 @@ class Template:
     script: list
     defaults: dict
 
-    def expand(self, args, children):
+    def expand(self, args, children, context=None):
         values = {**self.defaults, **args}
         remaining = 16384
 
@@ -57,6 +57,12 @@ class Template:
                         out.append(fill(item, depth + 1))
                 return out
             if isinstance(value, dict):
+                if list(value) in (["$entity"], ["$scene"]):
+                    key, prop = next(iter(value.items()))
+                    metadata = (context or {}).get(key[1:], {})
+                    if not isinstance(prop, str) or prop not in metadata:
+                        raise PluginError(f"unknown plugin field {key}.{prop}")
+                    return metadata[prop]
                 if list(value) == ["$arg"]:
                     name = str(value["$arg"])
                     if name not in values:

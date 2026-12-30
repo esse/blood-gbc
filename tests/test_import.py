@@ -5,7 +5,7 @@ import shutil
 
 import numpy as np
 import pytest
-from conftest import DEBUG, ROOT, STATUS, TRAP, pyboy
+from conftest import DEBUG, FRAMES, ROOT, STATUS, TRAP, pyboy
 from libretro import Libretro
 from PIL import Image
 
@@ -344,11 +344,21 @@ def test_offscreen_actors_share_oam(tmp_path):
     with pyboy(path, frames=260) as emu:
 
         def visible():
-            return {emu.memory[i] for i in range(0xC000, 0xC0A0, 4)} - {0}
+            # Read published OAM. The WRAM mirror can be halfway through
+            # clear_sprites() when the emulator stops between host frames.
+            return {emu.memory[i] for i in range(0xFE00, 0xFEA0, 4)} - {0}
+
+        def presents():
+            return int.from_bytes(emu.memory[FRAMES : FRAMES + 2], "little")
 
         assert 24 in visible() and 64 not in visible()
+        before = presents()
+        emu.tick(120, False, False)
+        assert (presents() - before) % 65536 >= 119
+        before = presents()
         emu.button_press("right")
-        emu.tick(1000, False, False)
+        emu.tick(500, False, False)
+        assert (presents() - before) % 65536 >= 400
         emu.button_release("right")
         emu.tick(25, True, False)
         assert emu.memory[STATUS : TRAP + 1] == [1, 0]

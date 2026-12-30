@@ -1,0 +1,180 @@
+// Scripted moves are synchronous. Each update advances at most eight pixels
+// per axis, so testing a newly entered collision edge cannot skip a tile.
+namespace game
+
+const PIXELS: u8 = 1
+const RELATIVE: u8 = 2
+const TEST_WALLS: u8 = 4
+const TEST_ACTORS: u8 = 8
+const LOCK_X: u8 = 16
+const LOCK_Y: u8 = 32
+const PINNED: u8 = 64
+const VERTICAL_FIRST: u8 = 1
+const DIAGONAL: u8 = 2
+const TELEPORT: u8 = 3
+
+@overflow(wrap)
+fn hero_x(mut g: World) -> i16 {
+    // HERO_X
+}
+
+@overflow(wrap)
+fn hero_y(mut g: World) -> i16 {
+    // HERO_Y
+}
+
+@overflow(wrap)
+fn destination(old: i16, value: i16, limit: i16, flags: u8) -> i16 {
+    let v = value
+    if flags & PIXELS == 0 {
+        if v < -255 { return 0 }
+        if v > 255 { return limit }
+        v <<= 3
+    }
+    if v < -2048 { return 0 }
+    if v > 2048 { return limit }
+    if flags & RELATIVE != 0 { v += old }
+    if v < 0 { return 0 }
+    if v > limit { return limit }
+    v
+}
+
+@overflow(wrap)
+fn toward(at: i16, target: i16, step: i16) -> i16 {
+    if at < target - step { return at + step }
+    if at > target + step { return at - step }
+    target
+}
+
+@overflow(wrap)
+fn actors_overlap(x: i16, y: i16, ax: i16, ay: i16) -> bool {
+    x + 16 > ax && x < ax + 16 && y + 8 > ay && y < ay + 8
+}
+
+@overflow(wrap)
+fn actor_in_way(mut g: World, actor: u8, x: i16, y: i16) -> bool {
+    if actor != 0 && g.solid[0] && g.player_visible {
+        let px = hero_x(mut g)
+        let py = hero_y(mut g)
+        if actors_overlap(x, y, px, py) { return true }
+    }
+    for i in 0..g.actor_count.to_u64() {
+        if i.to_u8() + 1 != actor && g.visible[i] && g.solid[i + 1] {
+            if actors_overlap(x, y, g.actor_x[i], g.actor_y[i]) { return true }
+        }
+    }
+    false
+}
+
+@overflow(wrap)
+fn travel_wall(scene: u8, x: i16, y: i16, ox: i16, oy: i16) -> bool needs { gbc.Console } {
+    if x != ox {
+        let edge = if x > ox { 15i16 } else { 0i16 }
+        let col = (x + edge) >> 3
+        if col == (ox + edge) >> 3 { return false }
+        let mask = if x > ox { 4u8 } else { 8u8 }
+        if collision(scene, col.to_u8(), (y >> 3).to_u8()) & mask != 0 { return true }
+        return y & 7 != 0 && collision(scene, col.to_u8(), ((y + 7) >> 3).to_u8()) & mask != 0
+    }
+    let edge = if y > oy { 7i16 } else { 0i16 }
+    let row = (y + edge) >> 3
+    if row == (oy + edge) >> 3 { return false }
+    let mask = if y > oy { 1u8 } else { 2u8 }
+    let col = x >> 3
+    while col <= (x + 15) >> 3 {
+        if collision(scene, col.to_u8(), row.to_u8()) & mask != 0 { return true }
+        col += 1
+    }
+    false
+}
+
+@overflow(wrap)
+fn show_actor(mut g: World, actor: u8, x: i16, y: i16, teleport: bool) needs { gbc.Console } {
+    if actor != 0 {
+        let i = (actor - 1).to_u64()
+        g.actor_x[i] = x
+        g.actor_y[i] = y
+        idle(mut g)
+        return
+    }
+    g.x = (x >> 3).to_u8()
+    g.y = (y >> 3).to_u8()
+    // CONTINUOUS_VIEW
+    // GRID_VIEW
+}
+
+@overflow(wrap)
+fn face_actor(mut g: World, actor: u8, pose: u8) {
+    if actor == 0 { g.facing = pose }
+    else { g.actor_dir[(actor - 1).to_u64()] = pose }
+}
+
+@overflow(wrap)
+pub fn travel(mut g: World, actor: u8, dx: i16, dy: i16, order: u8, flags: u8) needs { gbc.Console } {
+    let x = 0i16
+    let y = 0i16
+    let speed = g.player_speed
+    if actor == 0 {
+        x = hero_x(mut g)
+        y = hero_y(mut g)
+        // CLEAR_MOVEMENT
+    } else {
+        let i = (actor - 1).to_u64()
+        x = g.actor_x[i]
+        y = g.actor_y[i]
+        speed = g.speeds[actor.to_u64()]
+    }
+    let pinned = flags & PINNED != 0
+    let width = if pinned { 160i16 } else { g.width.to_i16() << 3 }
+    let height = if pinned { 144i16 } else { g.height.to_i16() << 3 }
+    let tx = destination(x, dx, width - 16, flags)
+    let ty = destination(y, dy, height - 8, flags)
+    if order == TELEPORT {
+        show_actor(mut g, actor, tx, ty, true)
+        return
+    }
+    if speed == 0 { return }
+    let walls = flags & TEST_WALLS != 0 && !pinned
+    let others = flags & TEST_ACTORS != 0 && !pinned
+    let phase = 0u8
+    g.walker = actor
+    while x != tx || y != ty {
+        phase += speed
+        let step = (phase >> 4).to_i16()
+        phase &= 15
+        if step == 0 { idle(mut g); continue }
+        let ox = x
+        let oy = y
+        if x != tx && (order != VERTICAL_FIRST || y == ty) {
+            let nx = toward(x, tx, step)
+            if flags & LOCK_X == 0 { face_actor(mut g, actor, if nx > x { 0u8 } else { 1u8 }) }
+            while nx != x && ((walls && travel_wall(g.scene, nx, y, x, y)) || (others && actor_in_way(mut g, actor, nx, y))) {
+                nx = toward(nx, x, 1)
+                tx = nx
+            }
+            x = nx
+        }
+        if y != ty && (order == VERTICAL_FIRST || order == DIAGONAL || ox == tx) {
+            let ny = toward(y, ty, step)
+            if flags & LOCK_Y == 0 { face_actor(mut g, actor, if ny > y { 3u8 } else { 2u8 }) }
+            while ny != y && ((walls && travel_wall(g.scene, x, ny, x, y)) || (others && actor_in_way(mut g, actor, x, ny))) {
+                ny = toward(ny, y, 1)
+                ty = ny
+            }
+            y = ny
+        }
+        if x != ox || y != oy { show_actor(mut g, actor, x, y, false) }
+    }
+    g.walker = 0
+    // END_MOVEMENT
+}
+
+pub fn push_actor(mut g: World, actor: u8, tiles: i16) needs { gbc.Console } {
+    let x = 0i16
+    let y = 0i16
+    if g.facing == 0 { x = tiles }
+    if g.facing == 1 { x = 0i16 - tiles }
+    if g.facing == 2 { y = 0i16 - tiles }
+    if g.facing == 3 { y = tiles }
+    travel(mut g, actor, x, y, 0, RELATIVE | TEST_WALLS | TEST_ACTORS | LOCK_X | LOCK_Y)
+}

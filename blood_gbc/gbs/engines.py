@@ -307,6 +307,10 @@ def controller_module(project):
             if mode in project.modes:
                 calls.append(f"if g.engine == {mode} {{ {name}(mut g, keys, pressed) }}")
                 source = (templates / (name + ".blood")).read_text().rstrip()
+                if project.travel and mode in ("SHMUP", "POINTNCLICK"):
+                    source = source.replace(
+                        "let speed = PLAYER_SPEED", "let speed = g.player_speed.to_i16()"
+                    )
                 if mode in ("ADVENTURE", "PLATFORM"):
                     source, _, dash = source.partition("// DASH_ROUTINE")
                     source = source.replace(
@@ -410,10 +414,24 @@ def configure(source, project):
         bound = (
             "if g.engine == POINTNCLICK { if g.x >= g.width { g.x = g.width - 1 } } else " + bound
         )
+    # Travel and a larger set of actors require more work between VBlanks
+    # even in an otherwise tile-based project.
+    fast = moving or project.travel or any(len(scene["actors"]) > 3 for scene in project.scenes)
+    step_speed = """let phase = 0u8
+    while phase < 8 {
+        phase += STEP"""
+    if project.travel:
+        step_speed = """if g.player_speed == 0 { return }
+    let distance = 0u8
+    while distance < 128 {
+        distance += g.player_speed
+        if distance > 128 { distance = 128 }
+        let phase = distance >> 4"""
     return (
-        source.replace("// MODE_CONTROLS", "\n                ".join(step))
+        source.replace("// STEP_SPEED", step_speed)
+        .replace("// MODE_CONTROLS", "\n                ".join(step))
         .replace("// GRID_WALK", walk)
-        .replace("// MODE_BOOT", "gbc.Console.double_speed()" if moving else "")
+        .replace("// MODE_BOOT", "gbc.Console.double_speed()" if fast else "")
         .replace("// MODE_BOUND", bound)
         .replace("// MODE_IDLE", "\n    ".join(idle))
         .replace("// MODE_PLACE", "\n    ".join(place))

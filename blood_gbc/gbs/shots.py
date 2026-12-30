@@ -8,7 +8,9 @@ from dataclasses import dataclass
 from .. import CompileError
 from ..art import byte_literal
 from ..driver import PACKAGE
-from .engines import CONTROLLERS, dash_modes, wall_group
+from .actors import facing, position
+from .animations import slot
+from .engines import dash_modes, wall_group
 from .project import direction, number
 from .source import function, indent
 
@@ -45,18 +47,6 @@ def fields(project, count):
     if project.shots:
         empty = "Shot { x: 0, y: 0, vx: 0, vy: 0, kind: 0, dir: 0, age: 0, ticks: 0, touch: 0 }"
         yield ("shots", f"[Shot; {LIMIT}]", f"[{empty}; {LIMIT}]")
-
-
-def position(scene, index):
-    if index is None:
-        if scene["mode"] in CONTROLLERS:
-            return "(g.fx >> 4)", "(g.fy >> 4)"
-        return "(g.x.to_i16() << 3)", "(g.y.to_i16() << 3)"
-    return f"(g.actor_x[{index}].to_i16() << 3)", f"(g.actor_y[{index}].to_i16() << 3)"
-
-
-def facing(index):
-    return "g.facing" if index is None else f"g.actor_dir[{index}]"
 
 
 def launch(events, args):
@@ -120,7 +110,7 @@ def overlap(x, y, target, scene, width, height):
     tx, ty = position(scene, target)
     active = "g.player_visible" if target is None else f"g.visible[{target}]"
     return (
-        f"{active} && {x} > {tx} - {width} && {x} < {tx} + {width} && "
+        f"{active} && g.solid[{slot(target)}] && {x} > {tx} - {width} && {x} < {tx} + {width} && "
         f"{y} > {ty} - {height} && {y} < {ty} + {height}"
     )
 
@@ -173,7 +163,7 @@ class Collisions:
                     test = "g.dash_mask & 4 != 0 && " + test
                 room.bodies["scene_update"].extend(
                     [
-                        f"if g.player_visible && {test} {{",
+                        f"if g.player_visible && g.solid[0] && {test} {{",
                         f"    if !g.contact[{index}] {{",
                         f"        g.contact[{index}] = true",
                         *indent(indent(code)),

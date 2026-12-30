@@ -7,6 +7,7 @@ from pathlib import Path
 from .. import CompileError
 from ..driver import PACKAGE, new_project
 from ..music import convert, sound
+from .actors import module as actor_module
 from .emit import Room, main_module
 from .engines import controller_module
 from .project import load
@@ -72,6 +73,8 @@ def import_project(source: Path, destination: Path, *, strict=False) -> dict:
             where = "start settings"
             if project.modes != {"TOPDOWN"}:
                 (stage / "controllers.blood").write_text(controller_module(project))
+            if project.travel:
+                (stage / "travel.blood").write_text(actor_module(project))
             if project.animation_slots:
                 (stage / "animations.blood").write_text(
                     (PACKAGE / "template/animations.blood").read_text()

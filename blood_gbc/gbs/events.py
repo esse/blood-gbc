@@ -7,7 +7,7 @@ import re
 import textwrap
 
 from .. import CompileError
-from . import animations, shots
+from . import actors, animations, shots
 from .engines import SWITCHES, enabled, scroll_speed
 from .event_js import Builtin, PluginError
 from .project import direction, number, objects, variable_id
@@ -111,7 +111,10 @@ class Events:
         self.functions = []
         self.custom = []
         self.shots = {}
+        self.movers = set()
+        self.walkers = set()
         self.owner = ""
+        self.context = {}
         self.count = 0
         self.pages = 0
 
@@ -179,6 +182,17 @@ class Events:
             kind = value.get("type")
             if kind == "variable":
                 return self.variable(value, depth)
+            if kind == "direction":
+                name = value.get("value")
+                if name not in actors.DIRECTIONS:
+                    raise Unsupported(f"unknown script direction {name!r}")
+                return f"{actors.DIRECTIONS.index(name)}i16"
+            if kind == "property":
+                index = self.actor_index(value.get("target"))
+                prop = actors.property_value(self, index, value.get("property"))
+                if prop is None:
+                    raise Unsupported(f"unknown actor property {value.get('property')!r}")
+                return prop
             if kind == "constant":
                 return f"{self.constant(value.get('value'))}i16"
             if kind == "len":
@@ -222,13 +236,14 @@ class Events:
         if command in ("EVENT_IF_ACTOR_DIRECTION", "EVENT_IF_ACTOR_AT_POSITION"):
             i = self.actor_index(args.get("actorId"))
             if command == "EVENT_IF_ACTOR_DIRECTION":
-                ref = "g.facing" if i is None else f"g.actor_dir[{i}]"
-                return f"{ref} == {direction(args.get('direction', 'down'))}"
+                value = args.get("direction", "down")
+                if isinstance(value, str):
+                    return f"{actors.facing(i)} == {direction(value)}"
+                return f"game.script_direction({actors.facing(i)}) == {self.expr(value)}"
             tests = []
             for axis in ("x", "y"):
-                ref = f"g.{axis}" if i is None else f"g.actor_{axis}[{i}]"
-                scale = " * 8" if args.get("units") == "pixels" else ""
-                tests.append(f"{ref}.to_i16(){scale} == {self.expr(args.get(axis, 0))}")
+                ref = actors.coordinate(self, i, axis, args.get("units", "tiles"))
+                tests.append(f"{ref} == {self.expr(args.get(axis, 0))}")
             return " && ".join(tests)
         if command in ("EVENT_IF_TRUE", "EVENT_IF_FALSE"):
             test = "!=" if command == "EVENT_IF_TRUE" else "=="
@@ -327,6 +342,8 @@ class Events:
     def actor_index(self, key):
         if key in (None, "$self$"):
             key = self.owner
+            if any(key == trigger["id"] for trigger in self.scene["triggers"]):
+                return None
         if key in ("player", "$player$") or key == self.scene["id"]:
             return None
         for index, actor in enumerate(self.scene["actors"]):
@@ -554,29 +571,8 @@ class Events:
             return self.animations.event(
                 self.actor_index(args.get("actorId")), cmd, args, self.expr
             )
-        if cmd in (
-            "EVENT_ACTOR_HIDE",
-            "EVENT_ACTOR_SHOW",
-            "EVENT_ACTOR_SET_DIRECTION",
-            "EVENT_ACTOR_SET_POSITION",
-        ):
-            i = self.actor_index(args.get("actorId"))
-            if cmd in ("EVENT_ACTOR_HIDE", "EVENT_ACTOR_SHOW"):
-                ref = "g.player_visible" if i is None else f"g.visible[{i}]"
-                return [
-                    f"{ref} = {'true' if cmd.endswith('SHOW') else 'false'}",
-                    "game.idle(mut g)",
-                ]
-            if cmd == "EVENT_ACTOR_SET_DIRECTION":
-                ref = "g.facing" if i is None else f"g.actor_dir[{i}]"
-                return [f"{ref} = {direction(args.get('direction', 'down'))}", "game.idle(mut g)"]
-            if args.get("units") == "pixels":
-                raise Unsupported("EVENT_ACTOR_SET_POSITION in pixel units")
-            result = []
-            for axis in ("x", "y"):
-                ref = f"g.{axis}" if i is None else f"g.actor_{axis}[{i}]"
-                result.append(f"{ref} = ({self.expr(args.get(axis, 0))}).to_u8()")
-            return [*result, "game.place(mut g)" if i is None else "game.idle(mut g)"]
+        if cmd in actors.COMMANDS:
+            return actors.event(self, cmd, args)
         if cmd == "EVENT_CALL_CUSTOM_EVENT":
             key = args.get("customEventId")
             custom = self.project.asset("script", key)
@@ -610,7 +606,7 @@ class Events:
             try:
                 plugin = self.project.plugins.events.get(cmd)
                 if plugin is not None and not isinstance(event, Builtin):
-                    body.extend(self.block(plugin.expand(args, children), depth + 1))
+                    body.extend(self.block(plugin.expand(args, children, self.context), depth + 1))
                 else:
                     body.extend(self.command(cmd, args, children, depth))
             except (Unsupported, PluginError) as exc:
@@ -620,7 +616,29 @@ class Events:
         return body
 
     def script(self, obj, key="script"):
+        if not obj.get(key, []):
+            return []
         self.owner = obj["id"]
+
+        # Expose only serializable identity, position and dimensions. Plugin
+        # expressions cannot traverse the resource graph or its script lists.
+        def metadata(item):
+            keys = ("id", "name", "type", "x", "y", "width", "height", "direction", "spriteSheetId")
+            return {k: item[k] for k in keys if type(item.get(k)) in (str, int, float, bool)}
+
+        kind = (
+            "scene"
+            if obj is self.scene
+            else "actor"
+            if any(obj is a for a in self.scene["actors"])
+            else "trigger"
+        )
+        self.context = {
+            "entityType": kind,
+            "entity": metadata(obj),
+            "scene": metadata(self.scene),
+            "sceneIndex": self.project.scene_index(self.scene["id"]),
+        }
         body = self.block(obj.get(key, []))
         if not body:
             return []
